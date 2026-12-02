@@ -1,0 +1,20 @@
+[project]
+name = "nobot"
+version = "0.1.0"
+description = "A full robot physical simulation for FRC"
+readme = "README.md"
+authors = [
+    { name = "TheCrackerSnacker", email = "mvoncrackersnackin@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "mujoco>=4.1.0",
+    "mujoco-stubs==4.1.0.*",
+]
+
+[project.scripts]
+nobot = "nobot:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
