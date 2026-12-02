@@ -1,0 +1,21 @@
+<mujoco model="basic_pendulum">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+
+  <default>
+    <joint damping="0.02" armature="0.001"/>
+    <geom friction="0.8 0.1 0.1"/>
+  </default>
+
+  <worldbody>
+    <geom name="floor" type="plane" size="2 2 0.1"/>
+
+    <body name="pendulum" pos="0 0 1">
+      <joint name="pivot" type="hinge" axis="0 1 0" range="-1.2 1.2"/>
+      <geom name="arm" type="capsule" fromto="0 0 0 0 0 -0.75" size="0.05"
+            mass="0.8"/>
+      <geom name="bob" type="sphere" pos="0 0 -0.75" size="0.08"
+            mass="0.2"/>
+    </body>
+  </worldbody>
+</mujoco>

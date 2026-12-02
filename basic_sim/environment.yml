@@ -1,0 +1,12 @@
+name: mujoco
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - mujoco==4.1.0
+      - mujoco-stubs==4.1.0.*
+      - glfw
+      - PyOpenGL
+      - numpy
