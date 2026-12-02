@@ -1,11 +1,10 @@
-from pathlib import Path
 import threading
 import time
+from pathlib import Path
 
 import glfw
 import mujoco
 import mujoco.viewer
-
 
 INITIAL_ANGLE = 0.5
 
@@ -36,11 +35,11 @@ def main():
             controls.reset_requested.set()
 
     print("MuJoCo pendulum running in the OpenGL viewer.")
-    print("Press Space to pause/resume and Backspace to reset. Close the window to quit.")
+    print(
+        "Press Space to pause/resume and Backspace to reset. Close the window to quit."
+    )
 
-    with mujoco.viewer.launch_passive(
-        model, data, key_callback=on_key
-    ) as viewer:
+    with mujoco.viewer.launch_passive(model, data, key_callback=on_key) as viewer:
         previous_time = time.monotonic()
         accumulated_time = 0.0
         timestep = model.opt.timestep
