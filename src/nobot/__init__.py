@@ -6,9 +6,6 @@ import glfw
 import mujoco
 import mujoco.viewer
 
-INITIAL_ANGLE = 0.5
-
-
 class Controls:
     def __init__(self):
         self.paused = False
@@ -16,14 +13,12 @@ class Controls:
 
 
 def main():
-    model_path = Path(__file__).with_name("pendulum.xml")
+    # scene.xml includes robot.xml, which in turn references the CAD meshes.
+    project_root = Path(__file__).resolve().parents[2]
+    model_path = project_root / "scene.xml"
     model = mujoco.MjModel.from_xml_path(str(model_path))
     data = mujoco.MjData(model)
 
-    if model.nq != 1 or model.nv != 1:
-        raise RuntimeError("Expected the pendulum model to have one degree of freedom")
-
-    data.qpos[0] = INITIAL_ANGLE
     mujoco.mj_forward(model, data)
 
     controls = Controls()
@@ -34,7 +29,7 @@ def main():
         elif keycode == glfw.KEY_BACKSPACE:
             controls.reset_requested.set()
 
-    print("MuJoCo pendulum running in the OpenGL viewer.")
+    print(f"MuJoCo robot scene running: {model_path}")
     print(
         "Press Space to pause/resume and Backspace to reset. Close the window to quit."
     )
@@ -52,7 +47,6 @@ def main():
             if controls.reset_requested.is_set():
                 with viewer.lock():
                     mujoco.mj_resetData(model, data)
-                    data.qpos[0] = INITIAL_ANGLE
                     mujoco.mj_forward(model, data)
                 controls.reset_requested.clear()
                 accumulated_time = 0.0
