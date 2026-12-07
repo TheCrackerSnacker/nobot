@@ -33,8 +33,19 @@ The client window must have focus for key input.
 | J / K | run the pinion motor in opposite directions |
 | Esc | quit the client |
 
-The pinion motor is limited to 3.5 V by default. Adjust it with the simulator's
+The pinion motor is limited to 12 V by default. Adjust it with the simulator's
 `--pinion-voltage-limit` and the client's `--pinion-voltage` options.
+
+## Model import and runtime mappings
+
+- `config.json` is consumed by `onshape-to-robot` and contains the CAD import
+  settings.
+- After exporting, run `uv run python tools/apply_mjcf_overrides.py` to apply
+  the solver settings in `mjcf-overrides.json` to `robot.xml`.
+- `hardware-map.json` maps motor names to CAN bus/device IDs or PWM ports, and
+  encoder names to DIO A/B ports and model joints. Leave unused ID fields `null`.
+  The planned Java runtime will consume it; the current Python simulator does
+  not yet.
 
 Simulator viewer controls:
 

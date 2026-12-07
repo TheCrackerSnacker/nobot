@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "motors": {
+    "wheel_left": {
+      "can_bus": null,
+      "can_id": null,
+      "pwm_port": null
+    },
+    "wheel_right": {
+      "can_bus": null,
+      "can_id": null,
+      "pwm_port": null
+    },
+    "pinion": {
+      "can_bus": null,
+      "can_id": null,
+      "pwm_port": null
+    }
+  },
+  "encoders": {}
+}
