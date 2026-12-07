@@ -1,136 +1,173 @@
-# Java–MuJoCo Bridge Protocol
+# nobot Bridge Protocol
 
 ## Status and scope
 
-This document records the proposed protocol between the FRC robot simulation running in Java and the standalone C++ MuJoCo simulator. The simulator owns a fixed-rate physics clock and publishes state asynchronously; communication is not lockstep with the robot's 20 ms control loop.
+This document describes the Python-only simulation protocol between a robot
+client and the standalone MuJoCo simulator. The simulator owns the physics
+clock and publishes state asynchronously; communication is not lockstep with
+the client.
 
-Exact port numbers, message schema, physics rate, and watchdog timeout remain implementation choices.
-
-## Design goals
-
-- Keep MuJoCo stepping and motor calculations inside the C++ process.
-- Run the physics at a fixed timestep independent of robot-code execution speed.
-- Let robot code send motor commands at its own cadence; hold the latest commands between updates.
-- Publish sensor and motor-current state after every physics substep; Java uses the latest available snapshot rather than waiting for a corresponding response.
-- Pause physics when the robot simulation stops sending keepalives, preserving the paused state until a fresh robot-state datagram arrives or an explicit reset is received.
-- Bound debugger-pause side effects: speculative subticks after the last keepalive must not become the retained state after a pause.
+The current implementation covers live commands and live snapshots only.
+Handshake, keepalive, pause-on-timeout, checkpoint restore, and TCP reset are
+deferred.
 
 ## Process roles
 
-### Java robot simulation
+### Client
 
-- Runs normal FRC robot code and the WPILib/vendor simulation adapters.
-- Sends the applied motor voltage after robot-side controller behavior and inversion have been applied.
-- Sends keepalives from the progressing robot simulation loop, not from an independent timer thread.
-- Receives state snapshots and keeps the newest one in an atomic snapshot/cache.
-- Applies cached state to the existing sim objects from the appropriate robot simulation path—for example, `EncoderSim#setDistance` and the existing gyro simulation object. The network receiver must not independently advance or simulate sensors.
-- Sends an explicit reset when the robot-side simulation is started or restarted.
+- Reads driver input and sends applied motor voltages.
+- Sends a monotonically increasing command sequence with every update.
+- Keeps the newest valid state snapshot.
+- Uses the snapshot for display or, later, to feed robot-side sensor adapters.
+- Sends zero voltage on exit and when its window loses focus.
 
-### C++ MuJoCo simulator
+### Simulator
 
-- Loads the MJCF model and hardware mapping, owns the MuJoCo model/data lifecycle, and runs the fixed-rate physics loop.
-- Uses its built-in motor catalog and MuJoCo transmissions to calculate motor current and torque at each physics substep.
-- Holds the most recently received voltage setpoint for each configured motor between command updates.
-- Publishes motor currents and mechanism/sensor state after each substep.
-- Pauses without advancing simulation time if the keepalive lease expires.
+- Loads the MJCF model and owns the MuJoCo model/data lifecycle.
+- Holds the most recently received voltage for each configured motor.
+- Applies motor torque at each physics substep.
+- Publishes a state snapshot after each substep.
+- Does not require a command for every physics step.
 
 ## Transport
 
-Use two logical channels over loopback:
+The simulator binds two UDP sockets on loopback:
 
-1. **Latest-value data channel:** UDP datagrams for Java-to-C++ motor commands/keepalives and C++-to-Java state snapshots. These messages are replaceable state, not a durable event log. A lost packet is superseded by a later command or snapshot.
-2. **Reliable control channel:** TCP for startup handshake, hardware-map negotiation or validation, reset, and reset acknowledgements. TCP messages should be length-prefixed if encoded with Protocol Buffers.
+| Purpose | Default address | Direction |
+|---|---|---|
+| Commands | `udp://127.0.0.1:49500` | client to simulator |
+| State | `udp://127.0.0.1:49501` | simulator to client |
 
-There is no separate resume message or resume handshake. A fresh Java-to-C++ robot-state datagram both refreshes the keepalive and resumes a paused simulator; the simulator indicates its running state in subsequent UDP snapshots.
+The client uses one ephemeral UDP socket. It sends commands to the command
+port, and the simulator sends snapshots from the state socket back to the
+source address of the most recent valid command.
 
-Protocol Buffers are a suitable shared Java/C++ schema. UDP packets must remain small enough to fit in one datagram; do not fragment a state snapshot across multiple UDP packets. Bind the simulator to loopback by default and make ports configurable.
+Messages use Protocol Buffers, schema version `1`. Each message must fit in a
+single UDP datagram. A lost command or snapshot is superseded by a later one;
+the channel is replaceable state, not an event log.
 
-## Message contents
+Ports, bind address, voltage limit, and torque constant are configurable on the
+simulator command line. The client exposes the matching host and port options.
 
-Field names below are conceptual, not a finalized schema.
+## Message schema
 
-### Startup handshake
+The wire schema lives in `proto/nobot.proto`. Generated Python bindings are
+checked in at `src/nobot/protocol/nobot_pb2.py`.
 
-The handshake should identify:
+### Command
 
-- protocol/schema version;
-- robot simulation session ID;
-- model and hardware-map identity (for example, a config hash);
-- configured motor and sensor endpoints, or a way to validate that both processes loaded the same mapping.
+| Field | Meaning |
+|---|---|
+| `schema_version` | Must equal `1`. |
+| `session_id` | Client session identifier. A new session clears held motor voltages. |
+| `sequence` | Monotonically increasing command number. Older sequences are ignored. |
+| `motors` | Repeated `{name, volts}` setpoints keyed by motor name. |
+| `client_time` | Optional diagnostic timestamp from the client clock. |
 
-Stable hardware addresses are used during setup: CAN bus/device ID, PWM port, and encoder DIO A/B ports. After setup, messages may use negotiated compact indices instead of repeating addresses.
+Voltages are the applied values after any robot-side inversion. The simulator
+clamps them to its motor voltage limit.
 
-### Java-to-C++ command/keepalive datagram
+A motor that is omitted from a command keeps its previous voltage. In normal
+operation the client sends every configured motor on every update, including
+zero volts when no key is held.
 
-Each update contains:
+### State snapshot
 
-- session ID;
-- monotonically increasing robot update/heartbeat sequence;
-- motor voltage setpoints keyed by the negotiated motor mapping;
-- optional command timestamp or elapsed time for diagnostics.
+| Field | Meaning |
+|---|---|
+| `schema_version` | Must equal `1`. |
+| `session_id` | Echo of the active client session. |
+| `generation` | State generation. Always `0` in the live-data-only implementation. |
+| `sequence` | Monotonically increasing snapshot number. |
+| `sim_time` | MuJoCo simulation time in seconds. |
+| `paused` | Whether the simulator is paused. |
+| `motors` | Per-motor voltage, torque, current, position, and velocity. |
+| `x`, `y`, `z`, `yaw` | Robot body pose in world coordinates. |
 
-The voltage values are the robot-side applied values after inversion. Controller current limits remain in the vendor simulation (such as `SparkMaxSim`); the external process returns motor current for the robot-side power-supply simulation.
+`current` is always `0` until a current-capable motor model is added. A client
+discards snapshots from an older generation or an older sequence and keeps only
+the newest valid snapshot.
 
-The simulator holds the last valid setpoints during normal operation. It does not request a new command for each MuJoCo substep.
+## Motor model
 
-When paused, the next fresh robot-state datagram contains the session ID, a newer sequence number, and the current motor command snapshot. That ordinary state update resumes the simulator; it is not a distinct packet type. The simulator resumes only for the current session and after validating the fresh update.
+A `Motor` binds to a named hinge joint and holds a voltage setpoint. For this
+first implementation:
 
-### C++-to-Java state snapshot
+```text
+torque = clamp(voltage, -voltage_limit, voltage_limit) * torque_per_volt
+```
 
-Each substep snapshot contains:
+The torque is written to `data.qfrc_applied` at the joint's degree-of-freedom
+address. Defaults are `0.05 Nm/V` and a `12 V` limit.
 
-- session ID and state generation;
-- monotonically increasing publication sequence;
-- MuJoCo simulation time and paused/running status;
-- per-motor current draw;
-- configured sensor/mechanism values needed by the Java adapters, such as encoder positions/velocities, gyro state, and robot pose.
+The wheel position actuators generated by the CAD exporter are removed at load
+time so they cannot fight the torque-based motors.
 
-Java discards packets from an old session, an older state generation, or an older publication sequence. A Java receiver may drain multiple queued datagrams but should retain only the newest valid snapshot for the robot-side adapter to consume.
+A future motor model can add resistance, back-EMF, current limits, and a motor
+catalog without changing the transport or client.
 
-Current values are published per substep. Whether the robot-side power-supply model uses the latest current sample or an interval aggregate is a separate detail to settle when implementing the battery model.
+## Physics loop
 
-## Physics clock and command behavior
+The simulator uses a fixed MuJoCo timestep and a monotonic wall clock for
+pacing. Each substep:
 
-The C++ process advances MuJoCo using a fixed timestep (for example, start with 1 ms and validate performance). It uses a monotonic clock for wall-time pacing. The robot loop does not determine the MuJoCo timestep; it only changes voltage setpoints and refreshes the keepalive lease.
+1. Drains queued commands and keeps the newest valid one.
+2. Updates the held motor voltages.
+3. Clears and applies motor torque.
+4. Advances exactly one MuJoCo timestep.
+5. Publishes a state snapshot.
 
-While running, the simulator:
+The simulator never enlarges the MuJoCo timestep to catch up.
 
-1. Checks for new command/keepalive datagrams.
-2. Updates the held voltage setpoints when a newer valid command arrives.
-3. Computes motor current and torque using the hardcoded motor catalog and current mechanism velocity.
-4. Advances exactly one fixed MuJoCo timestep.
-5. Publishes the resulting snapshot.
+While paused, physics time does not advance. Paused snapshots are published at
+a reduced rate so the client can display the paused state.
 
-If a step misses its wall-clock deadline, the simulator must not enlarge MuJoCo's timestep to catch up. It should record timing overruns; catch-up policy can be configured separately.
+## Motion mapping
 
-## Keepalive, pause, and cached state
+The client maps held keys to wheel voltages:
 
-The keepalive is an application-level lease. An open TCP connection alone does not mean the robot program is progressing. Only a newly sequenced keepalive from the robot simulation loop refreshes the lease. Therefore, a debugger breakpoint that suspends that loop eventually causes the lease to expire.
+```text
+forward = W - S
+turn    = A - D
 
-A timeout necessarily has a detection delay: the simulator may compute and publish several speculative subticks after the robot stops. To prevent those steps from becoming the state retained through a pause:
+left  = clamp(forward + turn, -1, 1)
+right = clamp(-forward + turn, -1, 1)
+volts = drive_voltage * value
+```
 
-1. Save a checkpoint at each accepted keepalive boundary. The checkpoint must include the MuJoCo integration state and any external motor-model state needed to resume consistently.
-2. If the lease expires, stop stepping and stop regular state publication.
-3. Restore the most recent checkpoint, freeze simulation time there, and publish one paused-state snapshot with a newer state generation. This invalidates snapshots from speculative subticks after that checkpoint.
-4. On resume, require a fresh robot-state datagram with a command/keepalive. Continue from the restored state; do not reset it. The simulator publishes a new-generation UDP snapshot to indicate that it has resumed.
+| Key | Left wheel | Right wheel | Result |
+|---|---|---|---|
+| W | positive | negative | forward |
+| S | negative | positive | backward |
+| A | positive | positive | turn left |
+| D | negative | negative | turn right |
 
-The Java receiver should only update its cached snapshot. It must not write sensor simulation objects from a background network thread. This prevents sensor objects from changing while the robot loop is suspended and ensures the restored paused snapshot is consumed before robot code resumes using simulated sensor values.
+The opposite wheel signs for forward/backward account for the mirrored wheel
+mounting.
 
-The checkpoint strategy bounds retained advancement to the most recent accepted keepalive boundary. Exact zero-substep advancement at the instant a debugger suspends execution is not possible with a timeout alone; that would require an explicit debugger pause hook or per-substep permission from Java, which would couple the physics clock more tightly to robot execution.
+## Deferred lifecycle work
 
-## Reset and resume lifecycle
+These items from the original FRC bridge design are intentionally not part of
+the current Python-only implementation:
 
-- **Robot simulation startup/restart:** Java sends a reliable `Reset` for a new session and waits for acknowledgement before using sensor state. Reset returns MuJoCo to its initial state, resets simulation time and motor-model state, and invalidates prior-session snapshots.
-- **Debugger pause:** The C++ simulator pauses and restores its latest checkpoint after lease expiry. No reset is sent.
-- **Debugger resume:** Java sends its next ordinary robot-state datagram over UDP. The simulator resumes from the paused state and publishes a current-generation snapshot over UDP; no separate resume packet or handshake is used.
-- **Simulator restart:** C++ reloads the model and waits for handshake/reset before advancing.
+- startup handshake and hardware-map validation;
+- command timeout / keepalive lease;
+- pause-on-timeout with checkpoint restore;
+- TCP control channel and explicit reset acknowledgement;
+- state generations that invalidate snapshots from speculative subticks;
+- motor current modeling, battery simulation, and a motor catalog;
+- hardware mapping configuration for non-wheel mechanisms.
 
-Reset should be idempotent for a given session/reset sequence. Packets from previous sessions must not affect the new session.
+## Constants
 
-## Initial protocol constants to validate
-
-- MuJoCo fixed timestep and expected real-time factor;
-- Java update cadence and watchdog lease timeout;
-- checkpoint frequency (initially, every accepted keepalive);
-- UDP port assignments and snapshot/command packet size;
-- state fields and current-sample aggregation required by robot-side simulation APIs.
+| Constant | Default |
+|---|---|
+| Protocol version | `1` |
+| Bind address | `127.0.0.1` |
+| Command port | `49500` |
+| State port | `49501` |
+| Drive voltage | `6 V` |
+| Motor voltage limit | `12 V` |
+| Torque per volt | `0.05 Nm/V` |
+| Snapshot rate | once per physics substep |
+| Command rate | `60 Hz` |
