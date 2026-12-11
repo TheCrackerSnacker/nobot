@@ -70,10 +70,9 @@ The pinion motor is limited to 12 V by default. Adjust it with the simulator's
   exporter does not generate MJCF actuators. The Java core applies motor torque
   directly and requires a model with no actuators; regenerate `robot.xml` after
   changing the setting. The Java loader validates this but does not edit MJCF.
-- After exporting, run `uv run python tools/apply_mjcf_overrides.py` to apply
-  arbitrary joint-attribute and relationship-attribute overrides from
-  `mjcf-overrides.json` to `robot.xml`. Use JSON arrays for multi-value XML
-  attributes and `null` to remove an attribute.
+- `onshape-to-robot` now exports the relation coefficients and solver
+  parameters directly, so no MJCF post-processing or manual relation/solver
+  overrides are needed. Do not edit generated `robot.xml` by hand.
 - `hardware-map.json` maps motor names to CAN bus/device IDs or PWM ports, and
   encoder names to DIO A/B ports and model joints. Leave unused ID fields `null`.
   The planned Java runtime will consume it; the current Python simulator does

@@ -8,8 +8,5 @@
         "secondary": {
             "frictionloss": 0.0
         }
-    },
-    "post_import_commands": [
-        "uv run python tools/apply_mjcf_overrides.py"
-    ]
+    }
 }
