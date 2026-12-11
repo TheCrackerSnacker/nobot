@@ -2,8 +2,14 @@
     "url": "https://cad.onshape.com/documents/e91e36c63cca54bfbdc0405b/w/75d71b4a23595941e0bd4c86/e/d906dc673fe307f1dceaff19",
     "output_format": "mujoco",
     "joint_properties": {
+        "default": {
+            "actuated": false
+        },
         "secondary": {
             "frictionloss": 0.0
         }
-    }
+    },
+    "post_import_commands": [
+        "uv run python tools/apply_mjcf_overrides.py"
+    ]
 }

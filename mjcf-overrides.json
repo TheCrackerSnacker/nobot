@@ -5,18 +5,27 @@
       "solimplimit": [0.999, 0.9999, 0.001]
     }
   },
-  "equalities": [
+  "relationships": [
     {
-      "joint1": "rack",
-      "joint2": "pinion",
-      "solref": [0.004, 1.0],
-      "solimp": [0.999, 0.9999, 0.001]
+      "match": {
+        "joint1": "rack",
+        "joint2": "pinion"
+      },
+      "attributes": {
+        "polycoef": [0.0, -0.01269, 0.0, 0.0, 0.0],
+        "solref": [0.004, 1.0],
+        "solimp": [0.999, 0.9999, 0.001]
+      }
     },
     {
-      "joint1": "secondary",
-      "joint2": "pinion",
-      "solref": [0.004, 1.0],
-      "solimp": [0.999, 0.9999, 0.001]
+      "match": {
+        "joint1": "secondary",
+        "joint2": "pinion"
+      },
+      "attributes": {
+        "solref": [0.004, 1.0],
+        "solimp": [0.999, 0.9999, 0.001]
+      }
     }
   ]
 }

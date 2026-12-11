@@ -1,4 +1,4 @@
-"""Apply project-specific solver settings to an onshape-to-robot MJCF export."""
+"""Apply project-specific relation and solver overrides to an MJCF export."""
 
 from __future__ import annotations
 
@@ -8,21 +8,37 @@ import math
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-JOINT_ATTRIBUTES = {"solreflimit", "solimplimit"}
-EQUALITY_ATTRIBUTES = {"solref", "solimp"}
+
+def _format_scalar(value: object, *, field: str) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return str(value)
+    raise ValueError(f"{field} must be a string, boolean, or finite number")
 
 
-def _format_vector(value: object, *, field: str) -> str:
-    if not isinstance(value, list) or not value:
-        raise ValueError(f"{field} must be a non-empty array of numbers")
-    if any(
-        not isinstance(item, (int, float))
-        or isinstance(item, bool)
-        or not math.isfinite(item)
-        for item in value
-    ):
-        raise ValueError(f"{field} must contain only finite numbers")
-    return " ".join(str(item) for item in value)
+def _format_attribute(value: object, *, field: str) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, list):
+        if not value:
+            raise ValueError(f"{field} cannot be an empty array")
+        return " ".join(_format_scalar(item, field=field) for item in value)
+    return _format_scalar(value, field=field)
+
+
+def _set_attributes(element: ET.Element, attributes: dict, *, field: str) -> int:
+    count = 0
+    for attribute, value in attributes.items():
+        formatted = _format_attribute(value, field=f"{field}.{attribute}")
+        if formatted is None:
+            element.attrib.pop(attribute, None)
+        else:
+            element.set(attribute, formatted)
+        count += 1
+    return count
 
 
 def _apply_joint_overrides(root: ET.Element, overrides: dict) -> int:
@@ -39,28 +55,23 @@ def _apply_joint_overrides(root: ET.Element, overrides: dict) -> int:
             raise ValueError(
                 f"Expected one worldbody joint named {name!r}, found {len(matches)}"
             )
-        for attribute, value in attributes.items():
-            if attribute not in JOINT_ATTRIBUTES:
-                raise ValueError(f"Unsupported joint override attribute: {attribute}")
-            matches[0].set(
-                attribute,
-                _format_vector(value, field=f"joints.{name}.{attribute}"),
-            )
-            count += 1
+        count += _set_attributes(matches[0], attributes, field=f"joints.{name}")
     return count
 
 
-def _apply_equality_overrides(root: ET.Element, overrides: list[dict]) -> int:
+def _apply_relationship_overrides(root: ET.Element, overrides: list[dict]) -> int:
     equality = root.find("equality")
     if equality is None and overrides:
         raise ValueError("MJCF has no equality element")
 
     count = 0
     for override in overrides:
-        joint1 = override.get("joint1")
-        joint2 = override.get("joint2")
+        match = override.get("match", {})
+        attributes = override.get("attributes", {})
+        joint1 = match.get("joint1")
+        joint2 = match.get("joint2")
         if not joint1 or not joint2:
-            raise ValueError("Each equality override requires joint1 and joint2")
+            raise ValueError("Each relationship match requires joint1 and joint2")
 
         matches = [
             constraint
@@ -69,25 +80,15 @@ def _apply_equality_overrides(root: ET.Element, overrides: list[dict]) -> int:
         ]
         if len(matches) != 1:
             raise ValueError(
-                "Expected one equality relating "
+                "Expected one relationship matching "
                 f"{joint1!r} to {joint2!r}, found {len(matches)}"
             )
 
-        for attribute, value in override.items():
-            if attribute in {"joint1", "joint2"}:
-                continue
-            if attribute not in EQUALITY_ATTRIBUTES:
-                raise ValueError(
-                    f"Unsupported equality override attribute: {attribute}"
-                )
-            matches[0].set(
-                attribute,
-                _format_vector(
-                    value,
-                    field=f"equalities[{joint1!r}, {joint2!r}].{attribute}",
-                ),
-            )
-            count += 1
+        count += _set_attributes(
+            matches[0],
+            attributes,
+            field=f"relationships[{joint1!r}, {joint2!r}]",
+        )
     return count
 
 
@@ -100,16 +101,20 @@ def apply_overrides(model_path: Path, overrides_path: Path, output_path: Path) -
     root = tree.getroot()
 
     joint_count = _apply_joint_overrides(root, overrides.get("joints", {}))
-    equality_count = _apply_equality_overrides(root, overrides.get("equalities", []))
+    relationship_count = _apply_relationship_overrides(
+        root, overrides.get("relationships", [])
+    )
 
     tree.write(output_path, encoding="utf-8", xml_declaration=True)
-    return joint_count + equality_count
+    return joint_count + relationship_count
 
 
 def main(argv: list[str] | None = None) -> None:
     project_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(
-        description="Apply solver overrides to an onshape-to-robot MJCF export"
+        description=(
+            "Apply relation and solver overrides to an onshape-to-robot MJCF export"
+        )
     )
     parser.add_argument(
         "--model",
@@ -132,7 +137,7 @@ def main(argv: list[str] | None = None) -> None:
 
     output_path = args.output or args.model
     count = apply_overrides(args.model, args.overrides, output_path)
-    print(f"Applied {count} solver overrides to {output_path}")
+    print(f"Applied {count} MJCF overrides to {output_path}")
 
 
 if __name__ == "__main__":

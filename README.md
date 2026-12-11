@@ -2,7 +2,34 @@
 
 A full robot physical simulation for FRC. MuJoCo owns the mechanical plant;
 a small Python client sends motor voltages over UDP and receives state
-snapshots.
+snapshots. The Java runtime (see "Java build") is the target; the Python
+simulator/client are transitional proof of concept.
+
+## Java build
+
+The Java runtime is being introduced as a composite Gradle build:
+
+- `example/` is the root build directory; Java robot code uses the standard
+  `frc.robot` package.
+- `nobotcore/` is an included build, hooked in via
+  `includeBuild("../nobotcore")` in `example/settings.gradle.kts`.
+
+Both use the Java 25 toolchain. `nobotcore` uses the `mujoco-java` binding
+(4.1.0-pre1 from Clojars) and provides the in-process simulation API. Its tests
+load `scene.xml` and exercise motors, fixed-step advancement, reset, and model
+constraints.
+
+Build commands:
+
+```powershell
+cd example
+.\gradlew build
+```
+
+```powershell
+cd nobotcore
+.\gradlew test
+```
 
 ## Setup
 
@@ -39,9 +66,14 @@ The pinion motor is limited to 12 V by default. Adjust it with the simulator's
 ## Model import and runtime mappings
 
 - `config.json` is consumed by `onshape-to-robot` and contains the CAD import
-  settings.
+  settings. Set `joint_properties.default.actuated` to `false` there so the
+  exporter does not generate MJCF actuators. The Java core applies motor torque
+  directly and requires a model with no actuators; regenerate `robot.xml` after
+  changing the setting. The Java loader validates this but does not edit MJCF.
 - After exporting, run `uv run python tools/apply_mjcf_overrides.py` to apply
-  the solver settings in `mjcf-overrides.json` to `robot.xml`.
+  arbitrary joint-attribute and relationship-attribute overrides from
+  `mjcf-overrides.json` to `robot.xml`. Use JSON arrays for multi-value XML
+  attributes and `null` to remove an attribute.
 - `hardware-map.json` maps motor names to CAN bus/device IDs or PWM ports, and
   encoder names to DIO A/B ports and model joints. Leave unused ID fields `null`.
   The planned Java runtime will consume it; the current Python simulator does
