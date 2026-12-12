@@ -33,7 +33,7 @@ public final class NobotSimulation implements AutoCloseable {
     simulation =
         new MujocoSimulation(
             hardwareMap.scenePath(),
-            hardwareMap.motors().stream().map(PwmMotorConfig::motor).toList());
+            hardwareMap.motors().stream().map(PwmMotorConfig::simulationConfig).toList());
 
     try {
       motors = createMotorBindings(hardwareMap);
@@ -72,9 +72,10 @@ public final class NobotSimulation implements AutoCloseable {
         Math.clamp((now - previousUpdateNanos) / 1_000_000_000.0, 0.0, MAX_UPDATE_SECONDS);
     previousUpdateNanos = now;
     for (PwmBinding binding : motors.values()) {
-      binding
-          .motor()
-          .setVoltage(binding.sim().getThrottle() * binding.config().motor().maxVoltage());
+      PwmMotorConfig config = binding.config();
+      double volts = binding.sim().getThrottle() * config.motor().referenceVolts();
+      double angularVelocity = simulation.getJoint(config.jointName()).velocity();
+      binding.motor().setOutput(volts, config.motor().getTorque(volts, angularVelocity));
     }
     simulation.advance(elapsedSeconds);
     updateSensors();
@@ -92,9 +93,9 @@ public final class NobotSimulation implements AutoCloseable {
   private Map<String, PwmBinding> createMotorBindings(HardwareMap hardwareMap) {
     Map<String, PwmBinding> bindings = new LinkedHashMap<>();
     for (PwmMotorConfig motor : hardwareMap.motors()) {
-      MujocoMotor mujocoMotor = simulation.getMotor(motor.motor().name());
+      MujocoMotor mujocoMotor = simulation.getMotor(motor.name());
       bindings.put(
-          motor.motor().name(),
+          motor.name(),
           new PwmBinding(motor, new PWMMotorControllerSim(motor.pwmPort()), mujocoMotor));
     }
     return Map.copyOf(bindings);

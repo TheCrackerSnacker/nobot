@@ -112,7 +112,32 @@ The first supported mapping categories are:
 Schema version 2 groups motor devices by type and uses arrays with explicit names:
 
 - Top level: `schema_version`, `scene_path`, `motors`, `encoders`, and `limit_switches`.
-- Motors: `motors` contains a `pwm` array. A PWM entry has a `pwm_port` and a nested `motor` config (`name`, `joint_name`, `max_voltage`, and `max_torque`). Spark and Talon mappings are not currently supported and are not accepted by the schema.
+- Motors: `motors` contains a `pwm` array. A PWM entry has `pwm_port`, `name`, `joint_name`, and `motor`. `motor` is either a built-in motor identifier or a custom motor object:
+
+  ```json
+  {
+    "pwm_port": 0,
+    "name": "drive",
+    "joint_name": "drive_joint",
+    "motor": "talon_fx"
+  }
+  ```
+
+  ```json
+  {
+    "pwm_port": 0,
+    "name": "drive",
+    "joint_name": "drive_joint",
+    "motor": {
+      "stall_amps": 257,
+      "stall_torque_Nm": 4.69,
+      "free_speed_amps": 1.5,
+      "free_speed_rpm": 6380
+    }
+  }
+  ```
+
+  Custom profiles require `stall_amps`, `stall_torque_Nm`, `free_speed_amps`, and `free_speed_rpm`; optional `reference_volts` defaults to 12 V. `MotorDynamics.resolve(String)` resolves built-in identifiers; `MotorDynamics.custom(...)` creates a profile from datasheet values; both expose `getMotorModel()`, `referenceVolts()`, and `getTorque(appliedVolts, angularVelocityRadPerSec)`. Built-ins include `talon_fx`/`falcon_500`, `falcon_500_foc`, `kraken_x60` and its FOC variant, `kraken_x44` and its FOC variant, `neo`, `neo_550`, `neo_vortex`, `cim`, `mini_cim`, `bag`, `775pro`, `andymark_rs775_125`, `andymark_9015`, `banebots_rs775`, `banebots_rs550`, `minion`, and `romi`. The FRC layer resolves the profile to a WPILib `DCMotor` and calculates torque from applied voltage and the mapped joint's angular velocity; the MuJoCo layer only applies that torque.
 - Encoders: an array of entries with `name`, `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`.
 - Limit switches: an array of entries with `name`, `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`.
 

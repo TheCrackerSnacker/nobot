@@ -54,9 +54,9 @@ public final class NobotViewerApp {
   private static final double MAX_FRAME_DELTA_SECONDS = 0.1;
   private static final List<MotorConfig> MOTOR_CONFIGS =
       List.of(
-          new MotorConfig("wheel_left", "wheel_left", 12.0, 0.6),
-          new MotorConfig("wheel_right", "wheel_right", 12.0, 0.6),
-          new MotorConfig("pinion", "pinion", 12.0, 0.6));
+          new MotorConfig("wheel_left", "wheel_left"),
+          new MotorConfig("wheel_right", "wheel_right"),
+          new MotorConfig("pinion", "pinion"));
 
   private NobotViewerApp() {}
 
@@ -291,35 +291,35 @@ public final class NobotViewerApp {
   }
 
   private static void updateMotorCommands(long window, MujocoSimulation simulation) {
-    double drive = 0.0;
-    double turn = 0.0;
-    double pinion = 0.0;
+    double driveTorque = 0.0;
+    double turnTorque = 0.0;
+    double pinionTorque = 0.0;
     if (isPressed(window, GLFW_KEY_W)) {
-      drive += 6.0;
+      driveTorque += 0.3;
     }
     if (isPressed(window, GLFW_KEY_S)) {
-      drive -= 6.0;
+      driveTorque -= 0.3;
     }
     if (isPressed(window, GLFW_KEY_A)) {
-      turn -= 6.0;
+      turnTorque -= 0.3;
     }
     if (isPressed(window, GLFW_KEY_D)) {
-      turn += 6.0;
+      turnTorque += 0.3;
     }
     if (isPressed(window, GLFW_KEY_J)) {
-      pinion += 12.0;
+      pinionTorque += 0.6;
     }
     if (isPressed(window, GLFW_KEY_K)) {
-      pinion -= 12.0;
+      pinionTorque -= 0.6;
     }
-    setMotorVoltage(simulation, "wheel_left", -drive - turn);
-    setMotorVoltage(simulation, "wheel_right", drive - turn);
-    setMotorVoltage(simulation, "pinion", pinion);
+    setMotorTorque(simulation, "wheel_left", -driveTorque - turnTorque);
+    setMotorTorque(simulation, "wheel_right", driveTorque - turnTorque);
+    setMotorTorque(simulation, "pinion", pinionTorque);
   }
 
-  private static void setMotorVoltage(MujocoSimulation simulation, String name, double voltage) {
+  private static void setMotorTorque(MujocoSimulation simulation, String name, double torque) {
     if (simulation.getMotorNames().contains(name)) {
-      simulation.getMotor(name).setVoltage(voltage);
+      simulation.getMotor(name).setOutput(0.0, torque);
     }
   }
 

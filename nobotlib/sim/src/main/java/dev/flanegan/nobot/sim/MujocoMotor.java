@@ -11,6 +11,7 @@ public final class MujocoMotor {
   private final int dofAddress;
   private final int qposAddress;
   private volatile double voltage;
+  private volatile double torque;
 
   MujocoMotor(MotorConfig config, mjModel model) {
     this.config = config;
@@ -50,31 +51,29 @@ public final class MujocoMotor {
     return config.jointName();
   }
 
-  public double getMaxVoltage() {
-    return config.maxVoltage();
-  }
-
-  public double getMaxTorque() {
-    return config.maxTorque();
-  }
-
   public double getVoltage() {
     return voltage;
   }
 
   public double getTorque() {
-    return voltage * config.maxTorque() / config.maxVoltage();
+    return torque;
   }
 
-  public void setVoltage(double volts) {
+  /** Sets the FRC-layer motor model's calculated output for the next simulation step. */
+  public void setOutput(double volts, double newtonsMeters) {
     if (!Double.isFinite(volts)) {
       throw new IllegalArgumentException("Motor voltage must be finite");
     }
-    voltage = Math.clamp(volts, -config.maxVoltage(), config.maxVoltage());
+    if (!Double.isFinite(newtonsMeters)) {
+      throw new IllegalArgumentException("Motor torque must be finite");
+    }
+    voltage = volts;
+    torque = newtonsMeters;
   }
 
   void zero() {
     voltage = 0.0;
+    torque = 0.0;
   }
 
   void apply(mjData data) {

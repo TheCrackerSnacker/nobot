@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.flanegan.nobot.core.MotorConfig;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,8 +21,10 @@ class HardwareMapLoaderTest {
                 new HardwareMap(
                     Path.of("scene.xml"),
                     List.of(
-                        new PwmMotorConfig(2, new MotorConfig("left", "left_joint", 12.0, 1.0)),
-                        new PwmMotorConfig(2, new MotorConfig("right", "right_joint", 12.0, 1.0))),
+                        new PwmMotorConfig(
+                            2, "left", "left_joint", MotorDynamics.resolve("talon_fx")),
+                        new PwmMotorConfig(
+                            2, "right", "right_joint", MotorDynamics.resolve("talon_fx"))),
                     List.of(),
                     List.of()));
 
@@ -81,11 +82,13 @@ class HardwareMapLoaderTest {
                   "motors": {
                     "pwm": [{
                       "pwm_port": 2,
+                      "name": "drive",
+                      "joint_name": "drive_joint",
                       "motor": {
-                        "name": "drive",
-                        "joint_name": "drive_joint",
-                        "max_voltage": 12.0,
-                        "max_torque": 0.6
+                        "stall_amps": 100.0,
+                        "stall_torque_Nm": 2.0,
+                        "free_speed_amps": 1.5,
+                        "free_speed_rpm": 6000
                       }
                     }]
                   },
@@ -111,8 +114,10 @@ class HardwareMapLoaderTest {
 
     assertEquals(tempDir.resolve("scene.xml"), hardwareMap.scenePath());
     assertEquals(2, hardwareMap.motors().getFirst().pwmPort());
-    assertEquals("drive", hardwareMap.motors().getFirst().motor().name());
-    assertEquals("drive_joint", hardwareMap.motors().getFirst().motor().jointName());
+    assertEquals("drive", hardwareMap.motors().getFirst().name());
+    assertEquals("drive_joint", hardwareMap.motors().getFirst().jointName());
+    assertEquals(12.0, hardwareMap.motors().getFirst().motor().referenceVolts());
+    assertEquals(2.0, hardwareMap.motors().getFirst().motor().getTorque(12.0, 0.0), 1e-12);
     assertEquals(0, hardwareMap.encoders().getFirst().dioA());
     assertEquals(1, hardwareMap.encoders().getFirst().dioB());
     assertEquals(0.125, hardwareMap.encoders().getFirst().distancePerJointUnit());
@@ -138,6 +143,34 @@ class HardwareMapLoaderTest {
                 """);
 
     assertEquals(0, HardwareMapLoader.load(mapPath).motors().size());
+  }
+
+  @Test
+  void resolvesBuiltInMotorIdentifierFromHardwareMap(@TempDir Path tempDir) throws IOException {
+    Path mapPath = tempDir.resolve("hardware-map.json");
+    Files.writeString(
+        mapPath,
+        """
+                {
+                  "schema_version": 2,
+                  "scene_path": "scene.xml",
+                  "motors": {
+                    "pwm": [{
+                      "pwm_port": 0,
+                      "name": "drive",
+                      "joint_name": "drive_joint",
+                      "motor": "talon_fx"
+                    }]
+                  },
+                  "encoders": [],
+                  "limit_switches": []
+                }
+                """);
+
+    var motor = HardwareMapLoader.load(mapPath).motors().getFirst();
+
+    assertEquals(12.0, motor.motor().referenceVolts());
+    assertEquals(4.69, motor.motor().getTorque(12.0, 0.0), 0.02);
   }
 
   @Test
