@@ -103,21 +103,27 @@ The desktop simulation runtime includes `nobot.sim` and its MuJoCo native depend
 
 `example/nobot/hardware-map.json` is runtime configuration for the FRC example. `NobotSimulation` takes its path, resolves `scene_path` relative to the map file, and maps configured WPILib endpoints to model elements implemented by `sim`. The map is separate from the Onshape-to-robot exporter configuration and is not consumed by the exporter.
 
-The first supported mapping categories are:
+The hardware map represents these device mapping categories:
 
 - PWM port to simulated motor controller and corresponding model actuator/mechanism.
+- CAN bus name and device id to a deterministic motor identity.
 - Encoder channels to the model state used to update the WPILib encoder simulation object.
 - Digital input port to a model-derived limit-switch state.
 
-Schema version 2 groups motor devices by type and uses arrays with explicit names:
+Schema version 3 groups motor devices by type and derives device identifiers from
+the joint and transport endpoint. For example, an encoder on DIO channels 1 and
+2 for `arm` is `arm[DIO#1#2]`; a CAN device with id 4 on the CANivore for
+`front_left_azimuth` is `front_left_azimuth[canivore#4]`. These identifiers are
+runtime/debug identities, not fields users assign in the map. Schema version 2
+maps with explicit device names are rejected; update them to version 3 and
+remove the `name` fields.
 
 - Top level: `schema_version`, `scene_path`, `motors`, `encoders`, and `limit_switches`.
-- Motors: `motors` contains a `pwm` array. A PWM entry has `pwm_port`, `name`, `joint_name`, and `motor`. `motor` is either a built-in motor identifier or a custom motor object:
+- Motors: `motors` contains `pwm` and `can` arrays. PWM entries contain `pwm_port`, `joint_name`, and `motor`; CAN entries contain `bus_name`, `device_id`, `joint_name`, and `motor`. The `motor` field in either category is a built-in identifier or a custom profile object:
 
   ```json
   {
     "pwm_port": 0,
-    "name": "drive",
     "joint_name": "drive_joint",
     "motor": "talon_fx"
   }
@@ -125,9 +131,20 @@ Schema version 2 groups motor devices by type and uses arrays with explicit name
 
   ```json
   {
-    "pwm_port": 0,
-    "name": "drive",
-    "joint_name": "drive_joint",
+    "bus_name": "canivore",
+    "device_id": 4,
+    "joint_name": "front_left_azimuth",
+    "motor": "talon_fx"
+  }
+  ```
+
+  A custom motor object is valid in either entry's `motor` field. For example:
+
+  ```json
+  {
+    "bus_name": "canivore",
+    "device_id": 4,
+    "joint_name": "front_left_azimuth",
     "motor": {
       "stall_amps": 257,
       "stall_torque_Nm": 4.69,
@@ -137,9 +154,10 @@ Schema version 2 groups motor devices by type and uses arrays with explicit name
   }
   ```
 
-  Custom profiles require `stall_amps`, `stall_torque_Nm`, `free_speed_amps`, and `free_speed_rpm`; optional `reference_volts` defaults to 12 V. `MotorDynamics.resolve(String)` resolves built-in identifiers; `MotorDynamics.custom(...)` creates a profile from datasheet values; both expose `getMotorModel()`, `referenceVolts()`, and `getTorque(appliedVolts, angularVelocityRadPerSec)`. Built-ins include `talon_fx`/`falcon_500`, `falcon_500_foc`, `kraken_x60` and its FOC variant, `kraken_x44` and its FOC variant, `neo`, `neo_550`, `neo_vortex`, `cim`, `mini_cim`, `bag`, `775pro`, `andymark_rs775_125`, `andymark_9015`, `banebots_rs775`, `banebots_rs550`, `minion`, and `romi`. The FRC layer resolves the profile to a WPILib `DCMotor` and calculates torque from applied voltage and the mapped joint's angular velocity; the MuJoCo layer only applies that torque.
-- Encoders: an array of entries with `name`, `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`.
-- Limit switches: an array of entries with `name`, `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`.
+  Custom profiles require `stall_amps`, `stall_torque_Nm`, `free_speed_amps`, and `free_speed_rpm`; optional `reference_volts` defaults to 12 V. `MotorDynamics.resolve(String)` resolves built-in identifiers; `MotorDynamics.custom(...)` creates a profile from datasheet values; both expose `getMotorModel()`, `referenceVolts()`, and `getTorque(appliedVolts, angularVelocityRadPerSec)`. Built-ins include `talon_fx`/`falcon_500`, `falcon_500_foc`, `kraken_x60` and its FOC variant, `kraken_x44` and its FOC variant, `neo`, `neo_550`, `neo_vortex`, `cim`, `mini_cim`, `bag`, `775pro`, `andymark_rs775_125`, `andymark_9015`, `banebots_rs775`, `banebots_rs550`, `minion`, and `romi`. `CanMotorConfig` exposes `canDevice()`, deterministic `name()`, `jointName()`, and the resolved `motor()` profile. Device identities are derived, not configured: CAN uses `joint_name[bus_name#device_id]`, PWM uses `joint_name[PWM#pwm_port]`, encoders use `joint_name[DIO#dio_a#dio_b]`, and limit switches use `joint_name[DIO#dio_port]`.
+
+- Encoders: an array of entries with `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`.
+- Limit switches: an array of entries with `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`.
 
 Only configured devices belong in these arrays; an unassigned device is represented by omitting it, not by a null port. Encoder distance and rate are derived from the mapped joint position and velocity using `distance_per_joint_unit`. Limit-switch thresholds use the corresponding MuJoCo joint coordinate (radians for hinge joints, meters for slide joints). The map describes wiring and associations; it should not duplicate mechanical gearing or mutate the MJCF. The checked-in map currently has empty device arrays.
 
@@ -162,7 +180,7 @@ Exporter and model constraints:
 | Shared runtime types and configuration | `core` |
 | Rigid-body, mechanism, and drivetrain dynamics | MuJoCo implementation in `sim` |
 | WPILib device APIs and simulation objects | `frc` / robot application |
-| PWM, encoder, and limit-switch mapping | `hardware-map.json` and FRC layer |
+| PWM/CAN motor, encoder, and limit-switch mapping | `hardware-map.json` and FRC layer |
 | CAD structure and joint limits | Onshape model and onshape-to-robot export |
 | Robot-side control logic and real hardware operation | Robot application and WPILib |
 | Choosing desktop simulation versus real operation | Robot application startup (`RobotBase.isSimulation()`) |
