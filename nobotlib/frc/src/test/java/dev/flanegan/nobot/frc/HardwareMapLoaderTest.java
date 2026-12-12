@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.flanegan.nobot.core.MotorConfig;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,15 +21,38 @@ class HardwareMapLoaderTest {
                 new HardwareMap(
                     Path.of("scene.xml"),
                     List.of(
-                        new PwmMotorConfig(2, new MotorConfig("left", "left_joint", 12.0, 1.0)),
-                        new PwmMotorConfig(2, new MotorConfig("right", "right_joint", 12.0, 1.0))),
+                        new PwmMotorConfig(
+                            2, "left[PWM#2]", "left_joint", MotorDynamics.resolve("talon_fx")),
+                        new PwmMotorConfig(
+                            2, "right[PWM#2]", "right_joint", MotorDynamics.resolve("talon_fx"))),
                     List.of(),
                     List.of(),
                     List.of()));
 
     assertTrue(exception.getMessage().contains("PWM port 2"));
-    assertTrue(exception.getMessage().contains("motor 'left'"));
-    assertTrue(exception.getMessage().contains("motor 'right'"));
+    assertTrue(exception.getMessage().contains("motor 'left[PWM#2]'"));
+    assertTrue(exception.getMessage().contains("motor 'right[PWM#2]'"));
+  }
+
+  @Test
+  void reportsCanDevicesWhenEndpointIsDuplicated() {
+    CanDeviceId endpoint = new CanDeviceId("canivore", 4);
+    var exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new HardwareMap(
+                    Path.of("scene.xml"),
+                    List.of(),
+                    List.of(
+                        new CanMotorConfig(
+                            endpoint, "left_joint", MotorDynamics.resolve("talon_fx")),
+                        new CanMotorConfig(
+                            endpoint, "right_joint", MotorDynamics.resolve("talon_fx"))),
+                    List.of(),
+                    List.of()));
+
+    assertTrue(exception.getMessage().contains("CAN endpoint canivore#4"));
   }
 
   @Test
@@ -43,10 +65,10 @@ class HardwareMapLoaderTest {
                     Path.of("scene.xml"),
                     List.of(),
                     List.of(),
-                    List.of(new EncoderConfig("drive", 0, 1, "drive_joint", 1.0)),
+                    List.of(new EncoderConfig("drive[DIO#0#1]", 0, 1, "drive_joint", 1.0)),
                     List.of(
                         new LimitSwitchConfig(
-                            "home",
+                            "home[DIO#1]",
                             1,
                             "lift",
                             0.0,
@@ -54,8 +76,8 @@ class HardwareMapLoaderTest {
                             true))));
 
     assertTrue(exception.getMessage().contains("DIO port 1"));
-    assertTrue(exception.getMessage().contains("encoder 'drive' channel B"));
-    assertTrue(exception.getMessage().contains("limit switch 'home'"));
+    assertTrue(exception.getMessage().contains("encoder 'drive[DIO#0#1]' channel B"));
+    assertTrue(exception.getMessage().contains("limit switch 'home[DIO#1]'"));
   }
 
   @Test
@@ -73,7 +95,7 @@ class HardwareMapLoaderTest {
   }
 
   @Test
-  void loadsAllSupportedDeviceMappings(@TempDir Path tempDir) throws IOException {
+  void loadsCustomPwmAndCanMotorProfiles(@TempDir Path tempDir) throws IOException {
     Path mapPath = tempDir.resolve("hardware-map.json");
     Files.writeString(
         mapPath,
@@ -84,19 +106,19 @@ class HardwareMapLoaderTest {
                   "motors": {
                     "pwm": [{
                       "pwm_port": 2,
-                      "motor": {
-                        "joint_name": "drive_joint",
-                        "max_voltage": 12.0,
-                        "max_torque": 0.6
-                      }
+                      "joint_name": "drive_joint",
+                      "motor": "talon_fx"
                     }],
                     "can": [{
                       "bus_name": "canivore",
                       "device_id": 4,
+                      "joint_name": "front_left_azimuth",
                       "motor": {
-                        "joint_name": "front_left_azimuth",
-                        "max_voltage": 12.0,
-                        "max_torque": 0.6
+                        "stall_amps": 100.0,
+                        "stall_torque_Nm": 2.0,
+                        "free_speed_amps": 1.5,
+                        "free_speed_rpm": 6000,
+                        "reference_volts": 10.0
                       }
                     }]
                   },
@@ -117,24 +139,60 @@ class HardwareMapLoaderTest {
                 """);
 
     var hardwareMap = HardwareMapLoader.load(mapPath);
+    PwmMotorConfig pwmMotor = hardwareMap.motors().getFirst();
+    CanMotorConfig canMotor = hardwareMap.canMotors().getFirst();
 
     assertEquals(tempDir.resolve("scene.xml"), hardwareMap.scenePath());
-    assertEquals(2, hardwareMap.motors().getFirst().pwmPort());
-    assertEquals("drive_joint[PWM#2]", hardwareMap.motors().getFirst().motor().name());
-    assertEquals("drive_joint", hardwareMap.motors().getFirst().motor().jointName());
-    assertEquals("front_left_azimuth", hardwareMap.canMotors().getFirst().motor().jointName());
-    assertEquals("canivore", hardwareMap.canMotors().getFirst().canDevice().busName());
-    assertEquals(4, hardwareMap.canMotors().getFirst().canDevice().deviceId());
-    assertEquals("front_left_azimuth[canivore#4]", hardwareMap.canMotors().getFirst().name());
+    assertEquals(2, pwmMotor.pwmPort());
+    assertEquals("drive_joint[PWM#2]", pwmMotor.name());
+    assertEquals("drive_joint", pwmMotor.jointName());
+    assertEquals(12.0, pwmMotor.motor().referenceVolts());
+    assertEquals(4.69, pwmMotor.motor().getTorque(12.0, 0.0), 0.02);
+    assertEquals("front_left_azimuth", canMotor.jointName());
+    assertEquals("canivore", canMotor.canDevice().busName());
+    assertEquals(4, canMotor.canDevice().deviceId());
+    assertEquals("front_left_azimuth[canivore#4]", canMotor.name());
+    assertEquals(10.0, canMotor.motor().referenceVolts());
+    assertEquals(2.0, canMotor.motor().getTorque(10.0, 0.0), 1e-12);
+    assertEquals("front_left_azimuth[canivore#4]", canMotor.simulationConfig().name());
+    assertEquals("front_left_azimuth", canMotor.simulationConfig().jointName());
     assertEquals("drive_joint[DIO#0#1]", hardwareMap.encoders().getFirst().name());
-    assertEquals(0, hardwareMap.encoders().getFirst().dioA());
-    assertEquals(1, hardwareMap.encoders().getFirst().dioB());
     assertEquals(0.125, hardwareMap.encoders().getFirst().distancePerJointUnit());
     assertEquals(
         LimitSwitchConfig.TriggerWhen.AT_OR_BELOW,
         hardwareMap.limitSwitches().getFirst().triggerWhen());
     assertEquals("lift[DIO#3]", hardwareMap.limitSwitches().getFirst().name());
     assertEquals(false, hardwareMap.limitSwitches().getFirst().activeValue());
+  }
+
+  @Test
+  void loadsBuiltInCanMotorIdentifier(@TempDir Path tempDir) throws IOException {
+    Path mapPath = tempDir.resolve("hardware-map.json");
+    Files.writeString(
+        mapPath,
+        """
+                {
+                  "schema_version": 3,
+                  "scene_path": "scene.xml",
+                  "motors": {
+                    "pwm": [],
+                    "can": [{
+                      "bus_name": "rio",
+                      "device_id": 9,
+                      "joint_name": "arm",
+                      "motor": "talon_fx"
+                    }]
+                  },
+                  "encoders": [],
+                  "limit_switches": []
+                }
+                """);
+
+    CanMotorConfig motor = HardwareMapLoader.load(mapPath).canMotors().getFirst();
+
+    assertEquals("arm[rio#9]", motor.name());
+    assertEquals(12.0, motor.motor().referenceVolts());
+    assertEquals(4.69, motor.motor().getTorque(12.0, 0.0), 0.02);
   }
 
   @Test
@@ -152,7 +210,9 @@ class HardwareMapLoaderTest {
                 }
                 """);
 
-    assertEquals(0, HardwareMapLoader.load(mapPath).motors().size());
+    var hardwareMap = HardwareMapLoader.load(mapPath);
+    assertEquals(0, hardwareMap.motors().size());
+    assertEquals(0, hardwareMap.canMotors().size());
   }
 
   @Test
@@ -253,13 +313,7 @@ class HardwareMapLoaderTest {
                   "schema_version": 3,
                   "scene_path": "scene.xml",
                   "motors": {"fake_motor": [], "pwm": [], "can": []},
-                  "encoders": [{
-                    "name": "custom_debug_name",
-                    "dio_a": 0,
-                    "dio_b": 1,
-                    "joint_name": "drive_joint",
-                    "distance_per_joint_unit": 0.125
-                  }],
+                  "encoders": [],
                   "limit_switches": []
                 }
                 """);

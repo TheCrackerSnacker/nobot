@@ -119,21 +119,45 @@ maps with explicit device names are rejected; update them to version 3 and
 remove the `name` fields.
 
 - Top level: `schema_version`, `scene_path`, `motors`, `encoders`, and `limit_switches`.
-- Motors: `motors` contains `pwm` and `can` arrays. A PWM entry has a `pwm_port` and a nested `motor` config (`joint_name`, `max_voltage`, and `max_torque`); its identifier is `joint_name[PWM#pwm_port]`. A CAN entry has `bus_name`, `device_id`, and the same nested motor config; its identifier is `joint_name[bus_name#device_id]`. For example:
+- Motors: `motors` contains `pwm` and `can` arrays. PWM entries contain `pwm_port`, `joint_name`, and `motor`; CAN entries contain `bus_name`, `device_id`, `joint_name`, and `motor`. The `motor` field in either category is a built-in identifier or a custom profile object:
+
+  ```json
+  {
+    "pwm_port": 0,
+    "joint_name": "drive_joint",
+    "motor": "talon_fx"
+  }
+  ```
+
   ```json
   {
     "bus_name": "canivore",
     "device_id": 4,
+    "joint_name": "front_left_azimuth",
+    "motor": "talon_fx"
+  }
+  ```
+
+  A custom motor object is valid in either entry's `motor` field. For example:
+
+  ```json
+  {
+    "bus_name": "canivore",
+    "device_id": 4,
+    "joint_name": "front_left_azimuth",
     "motor": {
-      "joint_name": "front_left_azimuth",
-      "max_voltage": 12.0,
-      "max_torque": 0.6
+      "stall_amps": 257,
+      "stall_torque_Nm": 4.69,
+      "free_speed_amps": 1.5,
+      "free_speed_rpm": 6380
     }
   }
   ```
-  The FRC API exposes this endpoint as `CanDeviceId(busName, deviceId)`; `forJoint(jointName)` formats the stable identity. The hardware-map representation is available for motor-controller bindings; controller-specific simulation binding is handled separately.
-- Encoders: an array of entries with `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`; the identifier is `joint_name[DIO#dio_a#dio_b]`.
-- Limit switches: an array of entries with `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`; the identifier is `joint_name[DIO#dio_port]`.
+
+  Custom profiles require `stall_amps`, `stall_torque_Nm`, `free_speed_amps`, and `free_speed_rpm`; optional `reference_volts` defaults to 12 V. `MotorDynamics.resolve(String)` resolves built-in identifiers; `MotorDynamics.custom(...)` creates a profile from datasheet values; both expose `getMotorModel()`, `referenceVolts()`, and `getTorque(appliedVolts, angularVelocityRadPerSec)`. Built-ins include `talon_fx`/`falcon_500`, `falcon_500_foc`, `kraken_x60` and its FOC variant, `kraken_x44` and its FOC variant, `neo`, `neo_550`, `neo_vortex`, `cim`, `mini_cim`, `bag`, `775pro`, `andymark_rs775_125`, `andymark_9015`, `banebots_rs775`, `banebots_rs550`, `minion`, and `romi`. `CanMotorConfig` exposes `canDevice()`, deterministic `name()`, `jointName()`, and the resolved `motor()` profile. Device identities are derived, not configured: CAN uses `joint_name[bus_name#device_id]`, PWM uses `joint_name[PWM#pwm_port]`, encoders use `joint_name[DIO#dio_a#dio_b]`, and limit switches use `joint_name[DIO#dio_port]`.
+
+- Encoders: an array of entries with `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`.
+- Limit switches: an array of entries with `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`.
 
 Only configured devices belong in these arrays; an unassigned device is represented by omitting it, not by a null port. Encoder distance and rate are derived from the mapped joint position and velocity using `distance_per_joint_unit`. Limit-switch thresholds use the corresponding MuJoCo joint coordinate (radians for hinge joints, meters for slide joints). The map describes wiring and associations; it should not duplicate mechanical gearing or mutate the MJCF. The checked-in map currently has empty device arrays.
 

@@ -14,19 +14,20 @@ final class PwmMotorBindings {
   PwmMotorBindings(List<PwmMotorConfig> configs, MujocoSimulation simulation) {
     Map<String, PwmBinding> bindings = new LinkedHashMap<>();
     for (PwmMotorConfig config : configs) {
-      MujocoMotor motor = simulation.getMotor(config.motor().name());
+      MujocoMotor motor = simulation.getMotor(config.name());
       bindings.put(
-          config.motor().name(),
+          config.name(),
           new PwmBinding(config, new PWMMotorControllerSim(config.pwmPort()), motor));
     }
     this.bindings = Map.copyOf(bindings);
   }
 
-  void updateMotorInputs() {
+  void updateMotorInputs(MujocoSimulation simulation) {
     for (PwmBinding binding : bindings.values()) {
-      binding
-          .motor()
-          .setVoltage(binding.sim().getThrottle() * binding.config().motor().maxVoltage());
+      PwmMotorConfig config = binding.config();
+      double volts = binding.sim().getThrottle() * config.motor().referenceVolts();
+      double angularVelocity = simulation.getJoint(config.jointName()).velocity();
+      binding.motor().setOutput(volts, config.motor().getTorque(volts, angularVelocity));
     }
   }
 

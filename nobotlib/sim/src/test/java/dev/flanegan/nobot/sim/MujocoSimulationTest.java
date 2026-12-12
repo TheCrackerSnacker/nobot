@@ -17,9 +17,9 @@ class MujocoSimulationTest {
   private static final Path SCENE = Path.of("src", "test", "resources", "model", "scene.xml");
   private static final List<MotorConfig> MOTORS =
       List.of(
-          new MotorConfig("wheel_left", "wheel_left", 12.0, 1.2),
-          new MotorConfig("wheel_right", "wheel_right", 12.0, 1.2),
-          new MotorConfig("pinion", "pinion", 12.0, 1.2));
+          new MotorConfig("wheel_left", "wheel_left"),
+          new MotorConfig("wheel_right", "wheel_right"),
+          new MotorConfig("pinion", "pinion"));
 
   @Test
   void loadsModelWithoutExporterPositionActuators() throws IOException {
@@ -32,10 +32,10 @@ class MujocoSimulationTest {
   }
 
   @Test
-  void clampsVoltageAndAppliesTorqueToTheJointDof() throws IOException {
+  void appliesExternalMotorTorqueToTheJointDof() throws IOException {
     try (MujocoSimulation simulation = new MujocoSimulation(SCENE, MOTORS)) {
       MujocoMotor pinion = simulation.getMotor("pinion");
-      pinion.setVoltage(24.0);
+      pinion.setOutput(12.0, 1.2);
       assertEquals(12.0, pinion.getVoltage());
       assertEquals(1.2, pinion.getTorque(), 1e-12);
 
@@ -60,9 +60,9 @@ class MujocoSimulationTest {
   }
 
   @Test
-  void resetClearsTimeMotorVoltageAndState() throws IOException {
+  void resetClearsTimeMotorOutputAndState() throws IOException {
     try (MujocoSimulation simulation = new MujocoSimulation(SCENE, MOTORS)) {
-      simulation.getMotor("pinion").setVoltage(12.0);
+      simulation.getMotor("pinion").setOutput(12.0, 1.2);
       simulation.advance(simulation.getTimestep() * 20);
       assertTrue(Math.abs(simulation.getJoint("pinion").position()) > 0.0);
 
@@ -87,7 +87,7 @@ class MujocoSimulationTest {
 
       double initialPinion = simulation.getJoint("pinion").position();
       double initialRack = simulation.getJoint("rack").position();
-      simulation.getMotor("pinion").setVoltage(12.0);
+      simulation.getMotor("pinion").setOutput(12.0, 1.2);
       simulation.advance(simulation.getTimestep() * 100);
 
       double pinion = simulation.getJoint("pinion").position();
@@ -104,7 +104,7 @@ class MujocoSimulationTest {
   void rejectsSlideJointMotorsAndInvalidCommands() throws IOException {
     assertThrows(
         IllegalArgumentException.class,
-        () -> new MujocoSimulation(SCENE, List.of(new MotorConfig("rack", "rack", 12.0, 1.0))));
+        () -> new MujocoSimulation(SCENE, List.of(new MotorConfig("rack", "rack"))));
 
     try (MujocoSimulation simulation = new MujocoSimulation(SCENE, MOTORS)) {
       assertThrows(IllegalArgumentException.class, () -> simulation.getMotor("missing"));
@@ -112,7 +112,10 @@ class MujocoSimulationTest {
       assertThrows(IllegalArgumentException.class, () -> simulation.advance(Double.NaN));
       assertThrows(
           IllegalArgumentException.class,
-          () -> simulation.getMotor("pinion").setVoltage(Double.POSITIVE_INFINITY));
+          () -> simulation.getMotor("pinion").setOutput(Double.POSITIVE_INFINITY, 1.0));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> simulation.getMotor("pinion").setOutput(0.0, Double.NaN));
     }
   }
 
@@ -124,8 +127,8 @@ class MujocoSimulationTest {
             new MujocoSimulation(
                 SCENE,
                 List.of(
-                    new MotorConfig("duplicate", "wheel_left", 12.0, 1.0),
-                    new MotorConfig("duplicate", "wheel_right", 12.0, 1.0))));
+                    new MotorConfig("duplicate", "wheel_left"),
+                    new MotorConfig("duplicate", "wheel_right"))));
   }
 
   @Test

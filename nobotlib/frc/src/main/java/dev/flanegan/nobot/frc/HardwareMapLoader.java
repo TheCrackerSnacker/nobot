@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -96,34 +97,25 @@ final class HardwareMapLoader {
 
   private record PwmMotorDocument(
       @JsonProperty(value = "pwm_port", required = true) int pwmPort,
-      @JsonProperty(value = "motor", required = true) MotorDocument motor) {
+      @JsonProperty(value = "joint_name", required = true) String jointName,
+      @JsonProperty(value = "motor", required = true)
+          @JsonDeserialize(using = MotorDynamicsDeserializer.class)
+          MotorDynamics motor) {
     private PwmMotorConfig toConfig() {
-      String deviceId = DeviceId.pwm(motor.jointName(), pwmPort);
-      return new PwmMotorConfig(
-          pwmPort,
-          new dev.flanegan.nobot.core.MotorConfig(
-              deviceId, motor.jointName(), motor.maxVoltage(), motor.maxTorque()));
+      return new PwmMotorConfig(pwmPort, DeviceId.pwm(jointName, pwmPort), jointName, motor);
     }
   }
-
-  private record MotorDocument(
-      @JsonProperty(value = "joint_name", required = true) String jointName,
-      @JsonProperty(value = "max_voltage", required = true) double maxVoltage,
-      @JsonProperty(value = "max_torque", required = true) double maxTorque) {}
 
   private record CanMotorDocument(
       @JsonProperty(value = "bus_name", required = true) String busName,
       @JsonProperty(value = "device_id", required = true) int deviceId,
-      @JsonProperty(value = "motor", required = true) MotorDocument motor) {
+      @JsonProperty(value = "joint_name", required = true) String jointName,
+      @JsonProperty(value = "motor", required = true)
+          @JsonDeserialize(using = MotorDynamicsDeserializer.class)
+          MotorDynamics motor) {
     private CanMotorConfig toConfig() {
       CanDeviceId canDevice = new CanDeviceId(busName, deviceId);
-      return new CanMotorConfig(
-          canDevice,
-          new dev.flanegan.nobot.core.MotorConfig(
-              canDevice.forJoint(motor.jointName()),
-              motor.jointName(),
-              motor.maxVoltage(),
-              motor.maxTorque()));
+      return new CanMotorConfig(canDevice, jointName, motor);
     }
   }
 

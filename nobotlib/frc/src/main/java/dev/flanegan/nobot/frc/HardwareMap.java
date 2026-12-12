@@ -32,7 +32,7 @@ public record HardwareMap(
     Map<Integer, String> pwmPorts = new HashMap<>();
     Map<String, String> canDevices = new HashMap<>();
     for (PwmMotorConfig motor : motors) {
-      String motorName = motor.motor().name();
+      String motorName = motor.name();
       String previousMotor = pwmPorts.putIfAbsent(motor.pwmPort(), motorName);
       if (previousMotor != null) {
         throw new IllegalArgumentException(

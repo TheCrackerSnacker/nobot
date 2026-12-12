@@ -13,4 +13,7 @@ junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "jun
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform-launcher" }
 wpilibj-java = { module = "org.wpilib.wpilibj:wpilibj-java", version.ref = "wpilib" }
 wpilib-units = { module = "org.wpilib.wpiunits:wpiunits-java", version.ref = "wpilib" }
+wpimath-java = { module = "org.wpilib.wpimath:wpimath-java", version.ref = "wpilib" }
+wpiutil-java = { module = "org.wpilib.wpiutil:wpiutil-java", version.ref = "wpilib" }
+quickbuf-runtime = { module = "us.hebi.quickbuf:quickbuf-runtime", version = "1.4" }
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }

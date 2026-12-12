@@ -4,6 +4,7 @@ import dev.flanegan.nobot.sim.MujocoSimulation;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * Connects WPILib simulation I/O to a MuJoCo plant using a hardware-map file.
@@ -26,7 +27,10 @@ public final class NobotSimulation implements AutoCloseable {
     simulation =
         new MujocoSimulation(
             hardwareMap.scenePath(),
-            hardwareMap.motors().stream().map(PwmMotorConfig::motor).toList());
+            Stream.concat(
+                    hardwareMap.motors().stream().map(PwmMotorConfig::simulationConfig),
+                    hardwareMap.canMotors().stream().map(CanMotorConfig::simulationConfig))
+                .toList());
 
     try {
       motors = new PwmMotorBindings(hardwareMap.motors(), simulation);
@@ -64,7 +68,7 @@ public final class NobotSimulation implements AutoCloseable {
     double elapsedSeconds =
         Math.clamp((now - previousUpdateNanos) / 1_000_000_000.0, 0.0, MAX_UPDATE_SECONDS);
     previousUpdateNanos = now;
-    motors.updateMotorInputs();
+    motors.updateMotorInputs(simulation);
     simulation.advance(elapsedSeconds);
     updateSensors();
   }

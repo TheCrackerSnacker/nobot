@@ -12,11 +12,16 @@ dependencies {
     compileOnly(project(":sim"))
     compileOnly(libs.wpilibj.java)
     compileOnly(libs.wpilib.units)
+    compileOnlyApi(libs.wpimath.java)
+    compileOnlyApi(libs.wpiutil.java)
     implementation(libs.jackson.databind)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.wpilibj.java)
     testImplementation(libs.wpilib.units)
+    testImplementation(libs.wpimath.java)
+    testImplementation(libs.wpiutil.java)
+    testImplementation(libs.quickbuf.runtime)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
