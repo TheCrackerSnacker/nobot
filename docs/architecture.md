@@ -103,18 +103,37 @@ The desktop simulation runtime includes `nobot.sim` and its MuJoCo native depend
 
 `example/nobot/hardware-map.json` is runtime configuration for the FRC example. `NobotSimulation` takes its path, resolves `scene_path` relative to the map file, and maps configured WPILib endpoints to model elements implemented by `sim`. The map is separate from the Onshape-to-robot exporter configuration and is not consumed by the exporter.
 
-The first supported mapping categories are:
+The hardware map represents these device mapping categories:
 
 - PWM port to simulated motor controller and corresponding model actuator/mechanism.
+- CAN bus name and device id to a deterministic motor identity.
 - Encoder channels to the model state used to update the WPILib encoder simulation object.
 - Digital input port to a model-derived limit-switch state.
 
-Schema version 2 groups motor devices by type and uses arrays with explicit names:
+Schema version 3 groups motor devices by type and derives device identifiers from
+the joint and transport endpoint. For example, an encoder on DIO channels 1 and
+2 for `arm` is `arm[DIO#1#2]`; a CAN device with id 4 on the CANivore for
+`front_left_azimuth` is `front_left_azimuth[canivore#4]`. These identifiers are
+runtime/debug identities, not fields users assign in the map. Schema version 2
+maps with explicit device names are rejected; update them to version 3 and
+remove the `name` fields.
 
 - Top level: `schema_version`, `scene_path`, `motors`, `encoders`, and `limit_switches`.
-- Motors: `motors` contains a `pwm` array. A PWM entry has a `pwm_port` and a nested `motor` config (`name`, `joint_name`, `max_voltage`, and `max_torque`). Spark and Talon mappings are not currently supported and are not accepted by the schema.
-- Encoders: an array of entries with `name`, `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`.
-- Limit switches: an array of entries with `name`, `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`.
+- Motors: `motors` contains `pwm` and `can` arrays. A PWM entry has a `pwm_port` and a nested `motor` config (`joint_name`, `max_voltage`, and `max_torque`); its identifier is `joint_name[PWM#pwm_port]`. A CAN entry has `bus_name`, `device_id`, and the same nested motor config; its identifier is `joint_name[bus_name#device_id]`. For example:
+  ```json
+  {
+    "bus_name": "canivore",
+    "device_id": 4,
+    "motor": {
+      "joint_name": "front_left_azimuth",
+      "max_voltage": 12.0,
+      "max_torque": 0.6
+    }
+  }
+  ```
+  The FRC API exposes this endpoint as `CanDeviceId(busName, deviceId)`; `forJoint(jointName)` formats the stable identity. The hardware-map representation is available for motor-controller bindings; controller-specific simulation binding is handled separately.
+- Encoders: an array of entries with `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`; the identifier is `joint_name[DIO#dio_a#dio_b]`.
+- Limit switches: an array of entries with `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`; the identifier is `joint_name[DIO#dio_port]`.
 
 Only configured devices belong in these arrays; an unassigned device is represented by omitting it, not by a null port. Encoder distance and rate are derived from the mapped joint position and velocity using `distance_per_joint_unit`. Limit-switch thresholds use the corresponding MuJoCo joint coordinate (radians for hinge joints, meters for slide joints). The map describes wiring and associations; it should not duplicate mechanical gearing or mutate the MJCF. The checked-in map currently has empty device arrays.
 
@@ -137,7 +156,7 @@ Exporter and model constraints:
 | Shared runtime types and configuration | `core` |
 | Rigid-body, mechanism, and drivetrain dynamics | MuJoCo implementation in `sim` |
 | WPILib device APIs and simulation objects | `frc` / robot application |
-| PWM, encoder, and limit-switch mapping | `hardware-map.json` and FRC layer |
+| PWM/CAN motor, encoder, and limit-switch mapping | `hardware-map.json` and FRC layer |
 | CAD structure and joint limits | Onshape model and onshape-to-robot export |
 | Robot-side control logic and real hardware operation | Robot application and WPILib |
 | Choosing desktop simulation versus real operation | Robot application startup (`RobotBase.isSimulation()`) |

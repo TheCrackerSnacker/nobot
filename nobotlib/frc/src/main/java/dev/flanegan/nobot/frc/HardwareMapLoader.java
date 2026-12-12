@@ -12,7 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 final class HardwareMapLoader {
-  private static final int SUPPORTED_SCHEMA_VERSION = 2;
+  private static final int SUPPORTED_SCHEMA_VERSION = 3;
   private static final ObjectMapper JSON =
       new ObjectMapper()
           .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
@@ -45,9 +45,10 @@ final class HardwareMapLoader {
     try {
       return new HardwareMap(
           mapPath.getParent().resolve(document.scenePath()).normalize(),
-          document.motors().pwm(),
-          document.encoders(),
-          document.limitSwitches());
+          document.motors().pwm().stream().map(PwmMotorDocument::toConfig).toList(),
+          document.motors().can().stream().map(CanMotorDocument::toConfig).toList(),
+          document.encoders().stream().map(EncoderDocument::toConfig).toList(),
+          document.limitSwitches().stream().map(LimitSwitchDocument::toConfig).toList());
     } catch (IllegalArgumentException exception) {
       throw new IOException(
           "Invalid hardware map " + mapPath + ": " + exception.getMessage(), exception);
@@ -75,9 +76,9 @@ final class HardwareMapLoader {
       @JsonProperty(value = "schema_version", required = true) int schemaVersion,
       @JsonProperty(value = "scene_path", required = true) String scenePath,
       @JsonProperty(value = "motors", required = true) MotorGroups motors,
-      @JsonProperty(value = "encoders", required = true) List<EncoderConfig> encoders,
+      @JsonProperty(value = "encoders", required = true) List<EncoderDocument> encoders,
       @JsonProperty(value = "limit_switches", required = true)
-          List<LimitSwitchConfig> limitSwitches) {
+          List<LimitSwitchDocument> limitSwitches) {
     private HardwareMapDocument {
       if (schemaVersion != SUPPORTED_SCHEMA_VERSION) {
         throw new IllegalArgumentException(
@@ -90,5 +91,69 @@ final class HardwareMapLoader {
   }
 
   private record MotorGroups(
-      @JsonProperty(value = "pwm", required = true) List<PwmMotorConfig> pwm) {}
+      @JsonProperty(value = "pwm", required = true) List<PwmMotorDocument> pwm,
+      @JsonProperty(value = "can", required = true) List<CanMotorDocument> can) {}
+
+  private record PwmMotorDocument(
+      @JsonProperty(value = "pwm_port", required = true) int pwmPort,
+      @JsonProperty(value = "motor", required = true) MotorDocument motor) {
+    private PwmMotorConfig toConfig() {
+      String deviceId = DeviceId.pwm(motor.jointName(), pwmPort);
+      return new PwmMotorConfig(
+          pwmPort,
+          new dev.flanegan.nobot.core.MotorConfig(
+              deviceId, motor.jointName(), motor.maxVoltage(), motor.maxTorque()));
+    }
+  }
+
+  private record MotorDocument(
+      @JsonProperty(value = "joint_name", required = true) String jointName,
+      @JsonProperty(value = "max_voltage", required = true) double maxVoltage,
+      @JsonProperty(value = "max_torque", required = true) double maxTorque) {}
+
+  private record CanMotorDocument(
+      @JsonProperty(value = "bus_name", required = true) String busName,
+      @JsonProperty(value = "device_id", required = true) int deviceId,
+      @JsonProperty(value = "motor", required = true) MotorDocument motor) {
+    private CanMotorConfig toConfig() {
+      CanDeviceId canDevice = new CanDeviceId(busName, deviceId);
+      return new CanMotorConfig(
+          canDevice,
+          new dev.flanegan.nobot.core.MotorConfig(
+              canDevice.forJoint(motor.jointName()),
+              motor.jointName(),
+              motor.maxVoltage(),
+              motor.maxTorque()));
+    }
+  }
+
+  private record EncoderDocument(
+      @JsonProperty(value = "dio_a", required = true) int dioA,
+      @JsonProperty(value = "dio_b", required = true) int dioB,
+      @JsonProperty(value = "joint_name", required = true) String jointName,
+      @JsonProperty(value = "distance_per_joint_unit", required = true)
+          double distancePerJointUnit) {
+    private EncoderConfig toConfig() {
+      return new EncoderConfig(
+          DeviceId.dio(jointName, dioA, dioB), dioA, dioB, jointName, distancePerJointUnit);
+    }
+  }
+
+  private record LimitSwitchDocument(
+      @JsonProperty(value = "dio_port", required = true) int dioPort,
+      @JsonProperty(value = "joint_name", required = true) String jointName,
+      @JsonProperty(value = "threshold_position", required = true) double thresholdPosition,
+      @JsonProperty(value = "trigger_when", required = true)
+          LimitSwitchConfig.TriggerWhen triggerWhen,
+      @JsonProperty(value = "active_value", required = true) boolean activeValue) {
+    private LimitSwitchConfig toConfig() {
+      return new LimitSwitchConfig(
+          DeviceId.dio(jointName, dioPort),
+          dioPort,
+          jointName,
+          thresholdPosition,
+          triggerWhen,
+          activeValue);
+    }
+  }
 }
