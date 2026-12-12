@@ -66,3 +66,7 @@ not enter the core or FRC example.
 The FRC example runs through WPILib's desktop simulation task. For the
 standalone viewer controls, see
 [`nobotviewer/README.md`](nobotviewer/README.md).
+
+## Docs
+* [roadmap.md](/docs/roadmap.md): The project roadmap
+* [architecture.md](/docs/architecture.md): A more detailed description of the project architecture
