@@ -1,21 +1,9 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "scene_path": "scene.xml",
   "motors": {
-    "wheel_left": {
-      "can_bus": null,
-      "can_id": null,
-      "pwm_port": null
-    },
-    "wheel_right": {
-      "can_bus": null,
-      "can_id": null,
-      "pwm_port": null
-    },
-    "pinion": {
-      "can_bus": null,
-      "can_id": null,
-      "pwm_port": null
-    }
+    "pwm": []
   },
-  "encoders": {}
+  "encoders": [],
+  "limit_switches": []
 }

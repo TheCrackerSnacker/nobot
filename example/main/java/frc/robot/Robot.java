@@ -7,8 +7,11 @@
 
 package frc.robot;
 
+import dev.flanegan.nobot.frc.NobotSimulation;
 import first.robot.BuildConstants;
 import frc.robot.simulation.Simulation;
+import java.io.IOException;
+import java.nio.file.Path;
 import org.littletonrobotics.junction.LogFileUtil;
 import org.littletonrobotics.junction.LoggedRobot;
 import org.littletonrobotics.junction.Logger;
@@ -17,6 +20,7 @@ import org.littletonrobotics.junction.wpilog.WPILOGReader;
 import org.littletonrobotics.junction.wpilog.WPILOGWriter;
 import org.wpilib.command2.Command;
 import org.wpilib.command2.CommandScheduler;
+import org.wpilib.framework.RobotBase;
 
 /**
  * The VM is configured to automatically run this class, and to call the functions corresponding to
@@ -27,6 +31,7 @@ import org.wpilib.command2.CommandScheduler;
 public class Robot extends LoggedRobot {
   private Command autonomousCommand;
   private RobotContainer robotContainer;
+  private NobotSimulation nobotSimulation;
 
   public Robot() {
     // Record metadata
@@ -67,6 +72,17 @@ public class Robot extends LoggedRobot {
 
     // Start AdvantageKit logger
     Logger.start();
+
+    if (RobotBase.isSimulation()) {
+      Path hardwareMapPath =
+          Path.of(System.getProperty("nobot.hardwareMap", "../hardware-map.json"));
+      try {
+        nobotSimulation = new NobotSimulation(hardwareMapPath);
+      } catch (IOException exception) {
+        throw new IllegalStateException(
+            "Failed to initialize Nobot desktop simulation from " + hardwareMapPath, exception);
+      }
+    }
 
     // Instantiate our RobotContainer. This will perform all our button bindings,
     // and put our autonomous chooser on the dashboard.
@@ -138,5 +154,16 @@ public class Robot extends LoggedRobot {
   @Override
   public void simulationPeriodic() {
     Simulation.getInstance().periodic();
+    if (nobotSimulation != null) {
+      nobotSimulation.periodic();
+    }
+  }
+
+  @Override
+  public void close() {
+    if (nobotSimulation != null) {
+      nobotSimulation.close();
+    }
+    super.close();
   }
 }

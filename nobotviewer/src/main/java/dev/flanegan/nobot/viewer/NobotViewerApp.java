@@ -24,8 +24,8 @@ import static org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT;
 import static org.lwjgl.opengl.GL11.glClear;
 import static org.lwjgl.opengl.GL11.glClearColor;
 
-import dev.flanegan.nobot.MotorConfig;
-import dev.flanegan.nobot.NobotSimulation;
+import dev.flanegan.nobot.core.MotorConfig;
+import dev.flanegan.nobot.sim.MujocoSimulation;
 import java.io.IOException;
 import java.nio.IntBuffer;
 import java.nio.file.Path;
@@ -83,12 +83,12 @@ public final class NobotViewerApp {
             }
         }
         List<MotorConfig> motors = useProjectMotors ? MOTOR_CONFIGS : List.of();
-        try (NobotSimulation simulation = new NobotSimulation(modelPath, motors)) {
+        try (MujocoSimulation simulation = new MujocoSimulation(modelPath, motors)) {
             runViewer(simulation, visible, frameLimit);
         }
     }
 
-    private static void runViewer(NobotSimulation simulation, boolean visible, int frameLimit) {
+    private static void runViewer(MujocoSimulation simulation, boolean visible, int frameLimit) {
         GLFWErrorCallback errorCallback = GLFWErrorCallback.createPrint(System.err);
         errorCallback.set();
         if (!GLFW.glfwInit()) {
@@ -148,7 +148,7 @@ public final class NobotViewerApp {
 
     private static void renderInWindow(
             long window,
-            NobotSimulation simulation,
+            MujocoSimulation simulation,
             AtomicBoolean paused,
             int frameLimit,
             ScrollCallbackHolder scrollCallbackHolder) {
@@ -207,7 +207,7 @@ public final class NobotViewerApp {
 
     private static void renderLoop(
             long window,
-            NobotSimulation simulation,
+            MujocoSimulation simulation,
             AtomicBoolean paused,
             mjvCamera camera,
             mjvOption option,
@@ -293,6 +293,7 @@ public final class NobotViewerApp {
             int height) {
         MuJoCoLib.mjv_updateScene(
                 model, data, option, null, camera, MuJoCoLib.mjCAT_ALL, scene);
+        @SuppressWarnings("resource")
         mjrRect viewport = new mjrRect()
                 .left(0)
                 .bottom(0)
@@ -302,7 +303,7 @@ public final class NobotViewerApp {
         closePointer(viewport);
     }
 
-    private static void updateMotorCommands(long window, NobotSimulation simulation) {
+    private static void updateMotorCommands(long window, MujocoSimulation simulation) {
         double drive = 0.0;
         double turn = 0.0;
         double pinion = 0.0;
@@ -329,7 +330,7 @@ public final class NobotViewerApp {
         setMotorVoltage(simulation, "pinion", pinion);
     }
 
-    private static void setMotorVoltage(NobotSimulation simulation, String name, double voltage) {
+    private static void setMotorVoltage(MujocoSimulation simulation, String name, double voltage) {
         if (simulation.getMotorNames().contains(name)) {
             simulation.getMotor(name).setVoltage(voltage);
         }
@@ -341,7 +342,7 @@ public final class NobotViewerApp {
 
     private static void updateMouseCamera(
             long window,
-            NobotSimulation simulation,
+            MujocoSimulation simulation,
             mjvCamera camera,
             double previousX,
             double previousY,

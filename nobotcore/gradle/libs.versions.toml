@@ -3,9 +3,14 @@ mujoco-java = "4.1.0-pre1"
 javacpp = "1.5.7"
 junit-jupiter = "5.14.5"
 junit-platform-launcher = "1.14.5"
+wpilib = "2027.0.0-alpha-7"
+jackson = "2.20.0"
 
 [libraries]
 mujoco-java = { module = "com.github.madhephaestus:mujoco-java", version.ref = "mujoco-java" }
 javacpp = { module = "org.bytedeco:javacpp", version.ref = "javacpp" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit-jupiter" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform-launcher" }
+wpilibj-java = { module = "org.wpilib.wpilibj:wpilibj-java", version.ref = "wpilib" }
+wpilib-units = { module = "org.wpilib.wpiunits:wpiunits-java", version.ref = "wpilib" }
+jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }

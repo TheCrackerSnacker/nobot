@@ -1,103 +1,155 @@
-# Robotics Simulation Architecture
+# Nobot Architecture
 
 ## Purpose
 
-Provide a higher-fidelity FRC simulation while allowing the normal robot code to run against familiar WPILib and vendor simulation APIs. The robot program remains responsible for control logic and robot-side simulation behavior; an external MuJoCo process owns the mechanical plant.
+Nobot is an in-process MuJoCo Java library with a WPILib-facing integration for FRC robot projects. During desktop simulation, MuJoCo is the authoritative mechanism plant, while robot code continues to use familiar WPILib device APIs. On the robot, the application uses its normal hardware path and does not require MuJoCo or its native toolchain.
 
-## Decisions
+This document describes the intended Java architecture. It supersedes the earlier external C++ process, JNI/UDP bridge, and network protocol design.
 
-- **Physics engine:** MuJoCo.
-- **Robot model source:** Onshape assemblies, exported to MuJoCo MJCF with [`onshape-to-robot`](https://onshape-to-robot.readthedocs.io/en/latest/). Reuse this exporter rather than implementing a general CAD parser.
-- **Plant ownership:** MuJoCo owns mechanism and drivetrain dynamics. The Java/WPILib-facing layer is an I/O adapter, not a second plant simulation.
-- **Motor models:** A hardcoded motor catalog is built into the simulation program. Each configured motor selects a catalog entry; the simulator calculates current and torque internally at each physics substep.
-- **Mechanism gearing:** Gear ratios belong in the MuJoCo model/transmission, not the hardware wiring config.
-- **Robot-side responsibilities:** Motor-controller current limits remain in the relevant controller simulation (for example, `SparkMaxSim`). Inversion is applied by robot code before the command is sent to the external simulation. Battery/power-supply simulation remains robot-side and consumes current returned by the external simulation.
-- **Sensors:** Robot-side simulation adapters wrap or update the existing WPILib/vendor simulation objects with state returned by MuJoCo. For example, encoder position is written through `EncoderSim#setDistance`; gyro state is similarly copied into the existing gyro simulation object.
-- **Hardware mappings:** Configuration describes simulated hardware endpoints and their corresponding model elements. It supports CAN devices, PWM ports, and encoder DIO ports.
-- **Joint limits:** Use limits authored in Onshape and exported into MuJoCo joint ranges. Explicit collision geometry is only needed for physical stop geometry beyond a joint travel limit.
-- **Simulation timing and bridge:** The C++ process owns a fixed-rate physics clock independent of the robot control loop. UDP carries robot-state datagrams (motor commands and keepalive) to the simulator and per-substep simulation-state snapshots back to Java. TCP is reserved for startup handshake and reset control. A fresh robot-state datagram resumes a paused simulator; there is no separate resume packet.
-- **Pause behavior:** A keepalive timeout pauses MuJoCo without resetting it. The simulator restores the latest keepalive checkpoint so subticks advanced after the last keepalive are not retained. Java caches the newest state and applies it from the robot simulation path.
+## Architectural decisions
 
-## Components
+- MuJoCo runs in-process in the Java desktop simulation.
+- The library is organized as a Gradle multi-project build with separate `core`, `frc`, and `sim` projects. They are projects in one build, not separate Gradle builds or custom source sets.
+- The published artifacts are `dev.flanegan.nobot.core`, `dev.flanegan.nobot.frc`, and `dev.flanegan.nobot.sim`.
+- `core` contains shared runtime value/configuration types used by both `frc` and `sim`. It has no WPILib or MuJoCo dependency.
+- `frc` contains the WPILib-facing `Nobot*` API and adapters, depends on `core` at runtime, and has a compile-time-only dependency on `sim`.
+- `sim` contains the MuJoCo-facing `Mujoco*` implementation and depends on `core`, but never on `frc`.
+- Robot code selects simulation at its composition boundary using `RobotBase.isSimulation()`. It constructs `NobotSimulation` only for desktop simulation.
+- Desktop simulation includes `nobot.frc` and `nobot.sim` on its runtime classpath. The roboRIO/SystemCore deployment includes `nobot.frc` and its lightweight `nobot.core` dependency, but not `nobot.sim` or MuJoCo native libraries.
+- The initial WPILib device scope is encoders, PWM motor controllers, and limit switches.
+- `hardware-map.json` is consumed by the Java runtime to associate robot I/O with the MuJoCo model.
+- Onshape-to-robot remains the model exporter. Generated MJCF is validated and loaded, not rewritten by `MujocoModelLoader` or hand-edited as part of the import pipeline.
 
-### 1. Java-facing API and bridge
+## Gradle projects and artifacts
 
-Expose a Java API patterned after WPILib simulation APIs. It provides the robot program's simulation-facing access to motor commands and sensor state, while preserving the normal robot-code control flow.
+The `nobot` Gradle build contains three projects:
 
-JNI connects the Java API to the native bridge. The bridge communicates with the external simulator over configurable loopback ports: UDP carries robot-state datagrams (motor commands and keepalive) and simulation-state snapshots; TCP handles startup handshake and reset/acknowledgement.
+| Project | Published artifact | Responsibility |
+| --- | --- | --- |
+| `:core` | `dev.flanegan.nobot.core` | Shared motor configuration and simulation state types used at runtime by both other projects. Has no WPILib or MuJoCo dependency. |
+| `:frc` | `dev.flanegan.nobot.frc` | WPILib integration, hardware-map-driven setup, and `Nobot*` types, including `NobotSimulation`. Depends on `:core` at runtime and `:sim` at compile time only. |
+| `:sim` | `dev.flanegan.nobot.sim` | In-process MuJoCo implementation, model loading, simulation state, and `Mujoco*` types. Depends on `:core`; has no WPILib dependency and does not depend on `:frc`. |
 
-The Java receiver retains the newest valid state snapshot. The adapter writes cached state into the original simulation objects from the robot simulation path rather than introducing duplicate sensor models or mutating sensors on the receiver thread. This lets existing robot code continue to read encoders, gyros, and other sensors through its normal APIs.
+Each project has its own build script and standard Java `main` source set. The multi-project build gives the artifacts explicit dependency boundaries while keeping them in one repository, build, and release version.
 
-### 2. External MuJoCo simulation
-
-The simulation process loads the generated MuJoCo model and hardware mapping. It is authoritative for mechanism and drivetrain state.
-
-For each configured motor, it:
-
-1. Receives the motor's applied voltage and keepalive from the robot-side simulation layer over UDP.
-2. Uses the hardcoded motor catalog entry and the MuJoCo actuator transmission to calculate motor current and applied torque at each internal physics substep.
-3. Advances MuJoCo and obtains the resulting joint/mechanism state.
-4. Publishes motor current and sensor/plant state to Java after every substep over UDP.
-
-Motor calculations remain internal to the simulator; there is no robot-program round trip per physics substep. If the keepalive lease expires, the simulator pauses and preserves its latest accepted checkpoint. The next fresh UDP robot-state datagram resumes from that state; an explicit reset is only sent when the robot-side simulation starts or restarts.
-
-### 3. Model importer
-
-Use `onshape-to-robot` to export Onshape assemblies to MJCF. Onshape mate connectors identify degrees of freedom, links, and frames; Onshape joint limits are exported as MuJoCo joint ranges. The generated MJCF contains the mechanical structure, geometry, and transmissions needed by MuJoCo.
-
-The project-specific importer layer should focus on invoking/configuring the exporter and validating or packaging its output with the hardware mapping, rather than rebuilding the CAD-to-kinematics conversion.
-
-## Data flow and timing
+The dependency direction is intentionally:
 
 ```text
-FRC robot code
-    │ motor commands / applied voltage + keepalive (UDP)
-    ▼
-WPILib/vendor simulation adapters
-    │ Java API → JNI → UDP bridge
-    ▼
-External MuJoCo process
-    │ fixed-rate substeps: motor model + plant dynamics
-    │ publishes current + mechanism/sensor snapshots (UDP)
-    └──────────────────────────────► JNI → Java state cache
-                                           │ update EncoderSim, gyro sim,
-                                           │ and other existing sim objects
-                                           ▼
-                                      FRC robot code reads sensors
+frc --compile-only--> sim
+frc --api/runtime----> core
+sim --api/runtime----> core
 ```
 
-MuJoCo advances at a fixed timestep using the latest received voltage setpoints, held between robot-side updates. It publishes a state snapshot after every substep; Java uses the newest valid snapshot and updates the existing simulation objects. Returned motor current feeds the robot-side power-supply simulation, which determines voltage for subsequent commands. This is asynchronous latest-state exchange, not request/response lockstep.
+`core` is the shared boundary: it owns the runtime types that both WPILib integration and MuJoCo implementation need. This allows `sim` to use shared types without depending on any `frc` classes. `frc` depends on `core` at compile time and runtime; this dependency is expected on the robot because `core` contains shared Java types, not MuJoCo or native libraries. `frc` compiles against `sim` to implement the simulation facade, but does not require it at robot runtime. `sim` brings in MuJoCo and its native runtime only for desktop simulation.
 
-The simulator uses an application-level keepalive lease, not TCP connection status, to determine whether robot simulation is progressing. On lease expiry it stops advancing and publishing regular snapshots, restores the last checkpoint, and publishes one paused-state snapshot. Java's next ordinary UDP robot-state datagram (with current command and keepalive) continues from the paused state; a reliable TCP reset is sent only when the robot-side simulation is restarted. See [`bridge-protocol.md`](bridge-protocol.md) for message and lifecycle details.
+`NobotSimulation` connects directly to the `sim` API. The compile-only `frc` → `sim` dependency must not become a runtime dependency of the robot artifact.
 
-## Hardware mapping configuration
+## Layers
 
-The mapping config connects simulated controller/sensor endpoints to MuJoCo model elements. It does not duplicate motor constants, gear ratios, or robot-side controller/battery behavior.
+### Core: shared runtime types
 
-Conceptually, it supports entries such as:
+The core layer owns Java-only shared value types needed by both the FRC integration and simulation implementation. Current examples include motor configuration/state, joint state, and body pose. FRC-specific hardware-map records and parsing live in `frc`.
 
-- **CAN motor controller:** CAN bus and device ID → motor catalog type and MuJoCo actuator/joint.
-- **PWM motor controller:** PWM port → motor catalog type and MuJoCo actuator/joint.
-- **Encoder:** DIO A/B ports → MuJoCo joint or sensor whose state supplies the encoder simulation object.
+Core must remain free of WPILib and MuJoCo types and dependencies so it can be used by both sibling projects and included in robot deployments.
 
-Exact field names and serialization format are implementation details to define with the Java/native protocol.
+### FRC: `Nobot*`
 
-## Scope boundaries
+The FRC layer translates between robot-facing WPILib simulation APIs and the MuJoCo implementation. Robot code should continue to command PWM motor controllers and read sensors through its normal WPILib APIs.
+
+The initial adapters cover:
+
+- **PWM motor controllers:** pass simulated motor output into the plant.
+- **Encoders:** expose model state through the corresponding WPILib encoder simulation object.
+- **Limit switches:** expose model-derived switch state through the corresponding WPILib digital-input simulation object.
+
+The adapters may use core at runtime, but must not require the `sim` project or MuJoCo native libraries on the roboRIO.
+
+### Simulation: `Mujoco*`
+
+The simulation project uses shared configuration and state types from core with the in-process MuJoCo Java API. It owns model loading, plant state, and MuJoCo-specific operations. It has no dependency on WPILib or `frc`; all types it shares with the FRC layer belong in core.
+
+### `NobotSimulation`
+
+`NobotSimulation` is the FRC-facing owner of desktop simulation setup and lifecycle. It accepts the hardware-map path, reads and validates the mapping, creates the configured WPILib simulation objects, connects them to the `sim` implementation, advances the simulation periodically, and manages reset and shutdown. Its periodic MuJoCo update runs on a WPILib `Notifier`; callers must close it when the desktop simulation ends.
+
+The robot application selects this path at startup:
+
+```java
+if (RobotBase.isSimulation()) {
+    // Construct and retain NobotSimulation for the simulation lifecycle.
+}
+```
+
+The selection belongs at the application boundary rather than being repeated throughout device implementations. `NobotSimulation` is only constructed when running the desktop simulation.
+
+## Runtime and dependency boundaries
+
+```text
+Robot deployment
+  robot application ──> nobot.frc ──> nobot.core
+  (no nobot.sim or MuJoCo native runtime)
+
+Desktop simulation
+  robot application ──> nobot.frc
+                    ├─> nobot.core
+                    └─> nobot.sim ──> nobot.core + MuJoCo native runtime
+```
+
+The `nobot.frc` artifact intentionally brings the shared `nobot.core` types onto the robot runtime. It must not bring in `nobot.sim` transitively. The ordinary robot path must not eagerly initialize the simulation provider or require MuJoCo classes merely to start.
+
+The desktop simulation runtime includes `nobot.sim` and its MuJoCo native dependencies. `NobotSimulation` is only constructed when `RobotBase.isSimulation()` selects the desktop simulation path.
+
+## Hardware mapping
+
+`hardware-map.json` is runtime configuration for the FRC layer. `NobotSimulation` takes its path, resolves `scene_path` relative to the map file, and maps configured WPILib endpoints to model elements implemented by `sim`. The map is separate from the Onshape-to-robot exporter configuration and is not consumed by the exporter.
+
+The first supported mapping categories are:
+
+- PWM port to simulated motor controller and corresponding model actuator/mechanism.
+- Encoder channels to the model state used to update the WPILib encoder simulation object.
+- Digital input port to a model-derived limit-switch state.
+
+Schema version 2 groups motor devices by type and uses arrays with explicit names:
+
+- Top level: `schema_version`, `scene_path`, `motors`, `encoders`, and `limit_switches`.
+- Motors: `motors` contains a `pwm` array `sparks` and `talons` to be added later. A PWM entry has a `pwm_port` and a nested `motor` config (`name`, `joint_name`, `max_voltage`, and `max_torque`). The Spark and Talon arrays are reserved for their device-specific configs; they must remain empty until those devices are supported by the runtime.
+- Encoders: an array of entries with `name`, `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`.
+- Limit switches: an array of entries with `name`, `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`.
+
+Only configured devices belong in these arrays; an unassigned device is represented by omitting it, not by a null port. Encoder distance and rate are derived from the mapped joint position and velocity using `distance_per_joint_unit`. Limit-switch thresholds use the corresponding MuJoCo joint coordinate (radians for hinge joints, meters for slide joints). The map describes wiring and associations; it should not duplicate mechanical gearing or mutate the MJCF. The checked-in map currently has empty device arrays.
+
+## Model pipeline
+
+Onshape assemblies are exported to MuJoCo MJCF with [`onshape-to-robot`](https://onshape-to-robot.readthedocs.io/en/latest/). The generated model is loaded by the `sim` project; `scene.xml` may include the generated robot model.
+
+Exporter and model constraints:
+
+- Set `joint_properties.default.actuated` to `false` in the exporter configuration so generated actuators are absent; the Java simulation applies torques directly.
+- `MujocoModelLoader` validates that requirement. It must not remove or edit actuators in the MJCF.
+- Do not reintroduce manual relation-coefficient or solver-parameter overrides, or a post-import MJCF mutation step.
+- Do not hand-edit generated `robot.xml`; change the source assembly or exporter configuration and regenerate it.
+- Use joint limits authored in Onshape and exported into MuJoCo.
+
+## Ownership boundaries
 
 | Concern | Owner |
 | --- | --- |
-| Rigid-body and mechanism dynamics | MuJoCo |
-| Motor electrical constants and motor torque/current calculations | External simulation's hardcoded motor catalog and runtime |
-| Gear ratio/transmission | MuJoCo model |
-| CAN/PWM/DIO-to-model-element association | Hardware mapping config |
-| Motor inversion | Robot code / robot-side adapter before sending voltage |
-| Controller current limits | Vendor controller simulation, such as `SparkMaxSim` |
-| Battery voltage and power-supply simulation | Robot-side simulation, using current returned by MuJoCo |
-| Encoder scaling and distance representation | Robot-side `EncoderSim` API |
-| Gyro and other WPILib sensor simulation objects | Robot-side adapters, populated from MuJoCo state |
-| CAD link/joint structure and joint travel limits | Onshape model and `onshape-to-robot` MJCF export |
+| Shared runtime types and configuration | `core` |
+| Rigid-body, mechanism, and drivetrain dynamics | MuJoCo implementation in `sim` |
+| WPILib device APIs and simulation objects | `frc` / robot application |
+| PWM, encoder, and limit-switch mapping | `hardware-map.json` and FRC layer |
+| CAD structure and joint limits | Onshape model and onshape-to-robot export |
+| Robot-side control logic and real hardware operation | Robot application and WPILib |
+| Choosing desktop simulation versus real operation | Robot application startup (`RobotBase.isSimulation()`) |
+| MuJoCo runtime dependencies | `sim` and desktop simulation runtime only |
 
-Friction, damping, and compliance are intentionally out of the initial scope unless later testing shows they are needed.
+## Not in scope for this architecture
+
+- An external C++ simulator process.
+- JNI/UDP/TCP communication between Java and a separate simulator.
+- Shipping MuJoCo or its native toolchain to the roboRIO/SystemCore.
+- Extending the transitional Python simulator/client as the target runtime.
+- Supporting device types beyond encoders, PWM motor controllers, and limit switches.
 
 ## References
 

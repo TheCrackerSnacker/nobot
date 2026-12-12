@@ -24,7 +24,7 @@ val lwjglNatives = when {
 }
 
 dependencies {
-    implementation("dev.flanegan.nobot:nobotcore")
+    implementation("dev.flanegan.nobot:sim")
     implementation(libs.lwjgl)
     implementation(libs.lwjgl.glfw)
     implementation(libs.lwjgl.opengl)

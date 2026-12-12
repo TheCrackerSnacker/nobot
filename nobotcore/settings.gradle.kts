@@ -4,3 +4,7 @@ pluginManagement {
         mavenCentral()
     }
 }
+
+rootProject.name = "nobot"
+
+include(":core", ":frc", ":sim")

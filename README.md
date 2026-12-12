@@ -7,17 +7,21 @@ simulator/client are transitional proof of concept.
 
 ## Java build
 
-The Java runtime is being introduced as a composite Gradle build:
+The Java runtime is organized as a composite Gradle build:
 
 - `example/` is the root build directory; Java robot code uses the standard
   `frc.robot` package.
-- `nobotcore/` is an included build, hooked in via
+- `nobotcore/` is the included build, named `nobot`, and is hooked in via
   `includeBuild("../nobotcore")` in `example/settings.gradle.kts`.
+- The included build publishes `:core`, `:frc`, and `:sim` as
+  `dev.flanegan.nobot:core`, `dev.flanegan.nobot:frc`, and
+  `dev.flanegan.nobot:sim`.
 
-Both use the Java 25 toolchain. `nobotcore` uses the `mujoco-java` binding
-(4.1.0-pre1 from Clojars) and provides the in-process simulation API. Its tests
-load `scene.xml` and exercise motors, fixed-step advancement, reset, and model
-constraints.
+The `:core` artifact contains lightweight shared runtime types. The `:frc`
+artifact contains WPILib bindings and depends on `:core`; it compiles against
+`:sim` without making MuJoCo a robot runtime dependency. Desktop simulation
+adds `:sim`, which uses the `mujoco-java` binding (4.1.0-pre1 from Clojars) and
+owns the in-process plant. All three projects use the Java 25 toolchain.
 
 Build commands:
 
@@ -79,16 +83,19 @@ The pinion motor is limited to 12 V by default. Adjust it with the simulator's
 
 - `config.json` is consumed by `onshape-to-robot` and contains the CAD import
   settings. Set `joint_properties.default.actuated` to `false` there so the
-  exporter does not generate MJCF actuators. The Java core applies motor torque
-  directly and requires a model with no actuators; regenerate `robot.xml` after
-  changing the setting. The Java loader validates this but does not edit MJCF.
+  exporter does not generate MJCF actuators. The Java simulation applies motor
+  torque directly and requires a model with no actuators; regenerate
+  `robot.xml` after changing the setting. The MuJoCo loader validates this but
+  does not edit MJCF.
 - `onshape-to-robot` now exports the relation coefficients and solver
   parameters directly, so no MJCF post-processing or manual relation/solver
   overrides are needed. Do not edit generated `robot.xml` by hand.
-- `hardware-map.json` maps motor names to CAN bus/device IDs or PWM ports, and
-  encoder names to DIO A/B ports and model joints. Leave unused ID fields `null`.
-  The planned Java runtime will consume it; the current Python simulator does
-  not yet.
+- `hardware-map.json` is consumed by `NobotSimulation` during desktop
+  simulation. It maps PWM motors, encoders, and limit switches to model joints
+  using named arrays grouped by device type. Omit unconfigured devices rather
+  than setting their ports to `null`. Spark and Talon groups are planned but
+  are not supported by the runtime yet. The current Python simulator does not
+  consume this file.
 
 Simulator viewer controls:
 
