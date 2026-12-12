@@ -178,7 +178,9 @@ tasks.register("eventDeploy") {
     }
 }
 
-tasks.named('simulateExternalJava') {
+// GradleRIO's external simulator launches the application through `run`.
+// Keep simulation-only dependencies out of the robot's deploy runtime.
+tasks.named('run', JavaExec) {
     classpath = classpath + configurations.nobotSimulationRuntime
 }
 createVersionFile.dependsOn(eventDeploy)
