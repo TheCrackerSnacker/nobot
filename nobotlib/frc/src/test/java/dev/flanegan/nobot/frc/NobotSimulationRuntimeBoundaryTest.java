@@ -13,4 +13,11 @@ class NobotSimulationRuntimeBoundaryTest {
         ClassNotFoundException.class,
         () -> Class.forName("dev.flanegan.nobot.sim.MujocoSimulation"));
   }
+
+  @Test
+  void deviceBindingCoordinatorsCanBeLoadedWithoutMuJoCoRuntime() {
+    assertDoesNotThrow(() -> Class.forName("dev.flanegan.nobot.frc.PwmMotorBindings"));
+    assertDoesNotThrow(() -> Class.forName("dev.flanegan.nobot.frc.EncoderBindings"));
+    assertDoesNotThrow(() -> Class.forName("dev.flanegan.nobot.frc.LimitSwitchBindings"));
+  }
 }
