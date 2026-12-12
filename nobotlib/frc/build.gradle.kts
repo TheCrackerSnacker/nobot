@@ -7,6 +7,11 @@ plugins {
     `maven-publish`
 }
 
+repositories {
+    maven("https://maven.revrobotics.com/")
+    maven("https://maven.ctr-electronics.com/release/")
+}
+
 dependencies {
     api(project(":core"))
     compileOnly(project(":sim"))
@@ -14,6 +19,9 @@ dependencies {
     compileOnly(libs.wpilib.units)
     compileOnlyApi(libs.wpimath.java)
     compileOnlyApi(libs.wpiutil.java)
+    compileOnlyApi(libs.wpilib.telemetry.java)
+    compileOnlyApi(libs.revlib.java)
+    compileOnlyApi(libs.phoenix6.wpiapi.java)
     implementation(libs.jackson.databind)
 
     testImplementation(libs.junit.jupiter)
@@ -21,6 +29,9 @@ dependencies {
     testImplementation(libs.wpilib.units)
     testImplementation(libs.wpimath.java)
     testImplementation(libs.wpiutil.java)
+    testImplementation(libs.wpilib.telemetry.java)
+    testImplementation(libs.revlib.java)
+    testImplementation(libs.phoenix6.wpiapi.java)
     testImplementation(libs.quickbuf.runtime)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

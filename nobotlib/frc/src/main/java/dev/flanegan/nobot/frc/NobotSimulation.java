@@ -1,5 +1,9 @@
 package dev.flanegan.nobot.frc;
 
+import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.hardware.TalonFXS;
+import com.revrobotics.spark.SparkFlex;
+import com.revrobotics.spark.SparkMax;
 import dev.flanegan.nobot.sim.MujocoSimulation;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -16,6 +20,7 @@ public final class NobotSimulation implements AutoCloseable {
 
   private final MujocoSimulation simulation;
   private final PwmMotorBindings motors;
+  private final CanMotorBindings canMotors;
   private final EncoderBindings encoders;
   private final LimitSwitchBindings limitSwitches;
   private long previousUpdateNanos;
@@ -34,6 +39,10 @@ public final class NobotSimulation implements AutoCloseable {
 
     try {
       motors = new PwmMotorBindings(hardwareMap.motors(), simulation);
+      canMotors =
+          hardwareMap.canMotors().isEmpty()
+              ? null
+              : new CanMotorBindings(hardwareMap.canMotors(), simulation);
       encoders = new EncoderBindings(hardwareMap.encoders());
       limitSwitches = new LimitSwitchBindings(hardwareMap.limitSwitches());
       updateSensors();
@@ -52,6 +61,9 @@ public final class NobotSimulation implements AutoCloseable {
   public void reset() {
     ensureOpen();
     simulation.reset();
+    if (canMotors != null) {
+      canMotors.reset();
+    }
     updateSensors();
     previousUpdateNanos = System.nanoTime();
   }
@@ -63,14 +75,47 @@ public final class NobotSimulation implements AutoCloseable {
    */
   public void periodic() {
     ensureOpen();
+    if (canMotors != null) {
+      canMotors.validateAllBound();
+    }
 
     long now = System.nanoTime();
     double elapsedSeconds =
         Math.clamp((now - previousUpdateNanos) / 1_000_000_000.0, 0.0, MAX_UPDATE_SECONDS);
     previousUpdateNanos = now;
     motors.updateMotorInputs(simulation);
+    if (canMotors != null) {
+      canMotors.updateMotorInputs();
+    }
     simulation.advance(elapsedSeconds);
+    if (canMotors != null) {
+      canMotors.updateControllerSensors(elapsedSeconds);
+    }
     updateSensors();
+  }
+
+  /** Binds a REV SPARK MAX instance to its matching {@code motors.can} entry. */
+  public void bindSparkMax(SparkMax controller) {
+    ensureOpen();
+    requireCanMotorBindings().bind(controller);
+  }
+
+  /** Binds a REV SPARK Flex instance to its matching {@code motors.can} entry. */
+  public void bindSparkFlex(SparkFlex controller) {
+    ensureOpen();
+    requireCanMotorBindings().bind(controller);
+  }
+
+  /** Binds a CTRE Talon FX instance to its matching {@code motors.can} entry. */
+  public void bindTalonFX(TalonFX controller) {
+    ensureOpen();
+    requireCanMotorBindings().bind(controller);
+  }
+
+  /** Binds a CTRE Talon FXS instance to its matching {@code motors.can} entry. */
+  public void bindTalonFXS(TalonFXS controller) {
+    ensureOpen();
+    requireCanMotorBindings().bind(controller);
   }
 
   @Override
@@ -91,5 +136,12 @@ public final class NobotSimulation implements AutoCloseable {
     if (closed) {
       throw new IllegalStateException("Nobot simulation is closed");
     }
+  }
+
+  private CanMotorBindings requireCanMotorBindings() {
+    if (canMotors == null) {
+      throw new IllegalStateException("No CAN motors are configured in the hardware map");
+    }
+    return canMotors;
   }
 }

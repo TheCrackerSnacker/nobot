@@ -16,7 +16,8 @@ This document describes the intended Java architecture. It supersedes the earlie
 - `sim` contains the MuJoCo-facing `Mujoco*` implementation and depends on `core`, but never on `frc`.
 - Robot code selects simulation at its composition boundary using `RobotBase.isSimulation()`. It constructs `NobotSimulation` only for desktop simulation.
 - Desktop simulation includes `nobot.frc` and `nobot.sim` on its runtime classpath. The roboRIO/SystemCore deployment includes `nobot.frc` and its lightweight `nobot.core` dependency, but not `nobot.sim` or MuJoCo native libraries.
-- The initial WPILib device scope is encoders, PWM motor controllers, and limit switches.
+- The WPILib device scope includes encoders, PWM motor controllers, CAN motor
+  controllers (SPARK MAX, SPARK Flex, Talon FX, and Talon FXS), and limit switches.
 - `hardware-map.json` is consumed by the Java runtime to associate robot I/O with the MuJoCo model.
 - Onshape-to-robot remains the model exporter. Generated MJCF is validated and loaded, not rewritten by `MujocoModelLoader` or hand-edited as part of the import pipeline.
 
@@ -54,15 +55,41 @@ Core must remain free of WPILib and MuJoCo types and dependencies so it can be u
 
 ### FRC: `Nobot*`
 
-The FRC layer translates between robot-facing WPILib simulation APIs and the MuJoCo implementation. Robot code should continue to command PWM motor controllers and read sensors through its normal WPILib APIs.
+The FRC layer translates between robot-facing WPILib and vendor simulation APIs and the MuJoCo implementation. Robot code should continue to command motor controllers and read sensors through its normal APIs.
 
-The initial adapters cover:
+The adapters cover:
 
-- **PWM motor controllers:** pass simulated motor output into the plant.
+- **PWM motor controllers:** calculate motor torque from simulated PWM output,
+  the selected `MotorDynamics` profile, and joint speed.
+- **CAN motor controllers:** connect a robot application's existing vendor
+  controller object to its matching hardware-map entry, then pass applied motor
+  voltage into the plant and update the vendor's simulated rotor sensors from
+  the simulated joint state.
 - **Encoders:** expose model state through the corresponding WPILib encoder simulation object.
 - **Limit switches:** expose model-derived switch state through the corresponding WPILib digital-input simulation object.
 
-The adapters may use core at runtime, but must not require the `sim` project or MuJoCo native libraries on the roboRIO.
+For CAN motors, create controllers through the normal vendor APIs, then register
+each configured device once with the matching `NobotSimulation` method:
+
+```java
+nobotSimulation.bindSparkMax(sparkMax);
+nobotSimulation.bindSparkFlex(sparkFlex);
+nobotSimulation.bindTalonFX(talonFX);
+nobotSimulation.bindTalonFXS(talonFXS);
+```
+
+Only call the method matching the object's actual vendor type. The controller's
+bus and device id must match one `motors.can` entry. Every configured CAN motor
+must be registered before `periodic()` runs; duplicate or unmatched bindings
+are rejected. Controller objects remain owned and closed by the robot
+application.
+
+The FRC artifact compiles against REVLib and Phoenix 6 Java APIs using
+compile-only dependencies; it does not bundle vendor Java or native runtime
+libraries. Robot projects using these adapters must include the relevant vendor
+libraries as usual. The MuJoCo runtime remains confined to desktop simulation.
+Thriftybot Nova is intentionally not included: this repository has no Nova
+vendordep or well-defined controller simulation API to bind to the plant.
 
 ### Simulation: `Mujoco*`
 
@@ -156,6 +183,13 @@ remove the `name` fields.
 
   Custom profiles require `stall_amps`, `stall_torque_Nm`, `free_speed_amps`, and `free_speed_rpm`; optional `reference_volts` defaults to 12 V. `MotorDynamics.resolve(String)` resolves built-in identifiers; `MotorDynamics.custom(...)` creates a profile from datasheet values; both expose `getMotorModel()`, `referenceVolts()`, and `getTorque(appliedVolts, angularVelocityRadPerSec)`. Built-ins include `talon_fx`/`falcon_500`, `falcon_500_foc`, `kraken_x60` and its FOC variant, `kraken_x44` and its FOC variant, `neo`, `neo_550`, `neo_vortex`, `cim`, `mini_cim`, `bag`, `775pro`, `andymark_rs775_125`, `andymark_9015`, `banebots_rs775`, `banebots_rs550`, `minion`, and `romi`. `CanMotorConfig` exposes `canDevice()`, deterministic `name()`, `jointName()`, and the resolved `motor()` profile. Device identities are derived, not configured: CAN uses `joint_name[bus_name#device_id]`, PWM uses `joint_name[PWM#pwm_port]`, encoders use `joint_name[DIO#dio_a#dio_b]`, and limit switches use `joint_name[DIO#dio_port]`.
 
+The hardware map deliberately does not encode the vendor controller class.
+Instead, the robot application registers its existing controller object with
+the corresponding `bindSparkMax`, `bindSparkFlex`, `bindTalonFX`, or
+`bindTalonFXS` method. For REV SPARK devices, `bus_name` must match the
+controller's WPILib `CANPort` name; Phoenix uses the configured Phoenix CAN bus
+name.
+
 - Encoders: an array of entries with `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`.
 - Limit switches: an array of entries with `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`.
 
@@ -192,7 +226,7 @@ Exporter and model constraints:
 - JNI/UDP/TCP communication between Java and a separate simulator.
 - Shipping MuJoCo or its native toolchain to the roboRIO/SystemCore.
 - A Python simulator/client as the target runtime.
-- Supporting device types beyond encoders, PWM motor controllers, and limit switches.
+- Supporting device types beyond encoders, PWM/CAN motor controllers, and limit switches.
 
 ## References
 

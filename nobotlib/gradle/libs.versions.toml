@@ -5,6 +5,8 @@ junit-jupiter = "5.14.5"
 junit-platform-launcher = "1.14.5"
 wpilib = "2027.0.0-alpha-7"
 jackson = "2.20.0"
+revlib = "2027.0.0-alpha-8"
+phoenix6 = "26.70.0-alpha-2"
 
 [libraries]
 mujoco-java = { module = "com.github.madhephaestus:mujoco-java", version.ref = "mujoco-java" }
@@ -15,5 +17,8 @@ wpilibj-java = { module = "org.wpilib.wpilibj:wpilibj-java", version.ref = "wpil
 wpilib-units = { module = "org.wpilib.wpiunits:wpiunits-java", version.ref = "wpilib" }
 wpimath-java = { module = "org.wpilib.wpimath:wpimath-java", version.ref = "wpilib" }
 wpiutil-java = { module = "org.wpilib.wpiutil:wpiutil-java", version.ref = "wpilib" }
+wpilib-telemetry-java = { module = "org.wpilib.telemetry:telemetry-java", version.ref = "wpilib" }
 quickbuf-runtime = { module = "us.hebi.quickbuf:quickbuf-runtime", version = "1.4" }
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
+revlib-java = { module = "com.revrobotics.frc:REVLib-java", version.ref = "revlib" }
+phoenix6-wpiapi-java = { module = "com.ctre.phoenix6:wpiapi-java", version.ref = "phoenix6" }
