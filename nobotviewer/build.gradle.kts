@@ -47,12 +47,12 @@ application {
 
 tasks.register<JavaExec>("viewerSmoke") {
     group = "verification"
-    description = "Opens an invisible OpenGL context and renders a small test scene."
+    description = "Opens an invisible OpenGL context and renders the bundled robot model."
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("dev.flanegan.nobot.viewer.NobotViewerApp")
     args(
         "--model",
-        layout.projectDirectory.file("src/test/resources/viewer-smoke.xml").asFile.absolutePath,
+        layout.projectDirectory.file("model/scene.xml").asFile.absolutePath,
         "--no-motors",
         "--hidden",
         "--frames",

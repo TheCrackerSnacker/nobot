@@ -61,7 +61,7 @@ public final class NobotViewerApp {
   private NobotViewerApp() {}
 
   public static void main(String[] args) throws IOException {
-    Path modelPath = Path.of("..", "scene.xml");
+    Path modelPath = Path.of("model", "scene.xml");
     boolean useProjectMotors = true;
     boolean visible = true;
     int frameLimit = 0;

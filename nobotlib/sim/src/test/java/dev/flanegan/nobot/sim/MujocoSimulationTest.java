@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.mujoco.MuJoCoLib;
 
 class MujocoSimulationTest {
-  private static final Path SCENE = Path.of("..", "..", "scene.xml");
+  private static final Path SCENE = Path.of("src", "test", "resources", "model", "scene.xml");
   private static final List<MotorConfig> MOTORS =
       List.of(
           new MotorConfig("wheel_left", "wheel_left", 12.0, 1.2),

@@ -101,7 +101,7 @@ The desktop simulation runtime includes `nobot.sim` and its MuJoCo native depend
 
 ## Hardware mapping
 
-`hardware-map.json` is runtime configuration for the FRC layer. `NobotSimulation` takes its path, resolves `scene_path` relative to the map file, and maps configured WPILib endpoints to model elements implemented by `sim`. The map is separate from the Onshape-to-robot exporter configuration and is not consumed by the exporter.
+`example/nobot/hardware-map.json` is runtime configuration for the FRC example. `NobotSimulation` takes its path, resolves `scene_path` relative to the map file, and maps configured WPILib endpoints to model elements implemented by `sim`. The map is separate from the Onshape-to-robot exporter configuration and is not consumed by the exporter.
 
 The first supported mapping categories are:
 
@@ -120,14 +120,14 @@ Only configured devices belong in these arrays; an unassigned device is represen
 
 ## Model pipeline
 
-Onshape assemblies are exported to MuJoCo MJCF with [`onshape-to-robot`](https://onshape-to-robot.readthedocs.io/en/latest/). The generated model is loaded by the `sim` project; `scene.xml` may include the generated robot model.
+Onshape assemblies are exported to MuJoCo MJCF with [`onshape-to-robot`](https://onshape-to-robot.readthedocs.io/en/latest/). The FRC example's model bundle is in `example/nobot/`: it contains the exporter config, hardware map, scene, generated robot model, and mesh assets. The standalone viewer intentionally keeps an independent runtime model copy in `nobotviewer/model/`. The generated model is loaded by the `sim` project; `scene.xml` includes the generated robot model.
 
 Exporter and model constraints:
 
-- Set `joint_properties.default.actuated` to `false` in the exporter configuration so generated actuators are absent; the Java simulation applies torques directly.
+- Set `joint_properties.default.actuated` to `false` in `example/nobot/config.json` so generated actuators are absent; the Java simulation applies torques directly.
 - `MujocoModelLoader` validates that requirement. It must not remove or edit actuators in the MJCF.
 - Do not reintroduce manual relation-coefficient or solver-parameter overrides, or a post-import MJCF mutation step.
-- Do not hand-edit generated `robot.xml`; change the source assembly or exporter configuration and regenerate it.
+- Do not hand-edit generated `example/nobot/robot.xml`; change the source assembly or exporter configuration and regenerate it. Keep `scene.xml` and `assets/` beside it. Update the viewer's independent model copy when changing the model.
 - Use joint limits authored in Onshape and exported into MuJoCo.
 
 ## Ownership boundaries

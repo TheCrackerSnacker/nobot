@@ -75,7 +75,7 @@ public class Robot extends LoggedRobot {
 
     if (RobotBase.isSimulation()) {
       Path hardwareMapPath =
-          Path.of(System.getProperty("nobot.hardwareMap", "../hardware-map.json"));
+          Path.of(System.getProperty("nobot.hardwareMap", "nobot/hardware-map.json"));
       try {
         nobotSimulation = new NobotSimulation(hardwareMapPath);
       } catch (IOException exception) {

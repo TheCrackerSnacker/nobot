@@ -9,8 +9,11 @@ From this directory:
 .\gradlew run
 ```
 
-By default it loads `../scene.xml` and configures this project's wheel and
-pinion motors. A different scene can be selected with `--args`:
+By default it loads this viewer's own copy of the model from `model/scene.xml`
+and configures the wheel and pinion motors. Keep `model/` (including its
+`assets/` directory) together. This copy is independent of the FRC example's
+model in `example/nobot/`; copy updated model files here when the example model
+changes. A different scene can be selected with `--args`:
 
 ```powershell
 .\gradlew run --args="--model C:\path\to\scene.xml --no-motors"

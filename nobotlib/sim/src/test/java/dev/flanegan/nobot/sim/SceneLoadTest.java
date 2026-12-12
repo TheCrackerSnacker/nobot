@@ -12,8 +12,8 @@ class SceneLoadTest {
 
   @Test
   void loadsSceneAndExposesJointNames() throws Exception {
-    File scene = Path.of("..", "..", "scene.xml").toFile();
-    assertTrue(scene.exists(), "scene.xml not found at " + scene.getAbsolutePath());
+    File scene = Path.of("src", "test", "resources", "model", "scene.xml").toFile();
+    assertTrue(scene.exists(), "test scene not found at " + scene.getAbsolutePath());
     MuJoCoModelManager manager = new MuJoCoModelManager(scene);
     try {
       assertNotNull(manager.getJointNames());

@@ -21,7 +21,7 @@ final class MujocoModelLoader {
       throw new IllegalArgumentException(
           "The model contains "
               + actuatorCount
-              + " actuator(s). Disable exporter actuators in config.json "
+              + " actuator(s). Disable exporter actuators in the onshape-to-robot config.json "
               + "with joint_properties.default.actuated=false, then regenerate robot.xml.");
     }
     return manager;

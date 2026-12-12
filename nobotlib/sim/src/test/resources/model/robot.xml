@@ -1,0 +1,55 @@
+<mujoco model="nobot-sim-test-model">
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+  <default>
+    <joint frictionloss="0.1" armature="0.005"/>
+  </default>
+  <worldbody>
+    <body name="body" pos="0 0 1">
+      <freejoint name="body_freejoint"/>
+      <geom name="chassis" type="box" size="0.1 0.1 0.05" mass="1"
+            contype="0" conaffinity="0"/>
+      <body name="pinion" pos="0 0 0.1">
+        <joint name="pinion" type="hinge" axis="0 0 1"/>
+        <geom type="cylinder" size="0.02 0.01" mass="0.1"
+              contype="0" conaffinity="0"/>
+      </body>
+      <body name="rack" pos="0.1 0 0">
+        <joint name="rack" type="slide" axis="1 0 0" range="-0.04572 0"
+               solreflimit="0.004 1" solimplimit="0.99 0.999 0.001"/>
+        <geom type="box" size="0.05 0.01 0.01" mass="0.1"
+              contype="0" conaffinity="0"/>
+      </body>
+      <body name="secondary_body" pos="-0.1 0 0.1">
+        <joint name="secondary" type="hinge" axis="0 0 1"/>
+        <geom type="cylinder" size="0.01 0.01" mass="0.05"
+              contype="0" conaffinity="0"/>
+      </body>
+      <body name="upper_rack_body" pos="0 0.1 0">
+        <joint name="upper_rack" type="slide" axis="1 0 0" range="-0.1524 0"
+               solreflimit="0.004 1" solimplimit="0.99 0.999 0.001"/>
+        <geom type="box" size="0.05 0.01 0.01" mass="0.1"
+              contype="0" conaffinity="0"/>
+      </body>
+      <body name="wheel_left_body" pos="0.1 0.1 0">
+        <joint name="wheel_left" type="hinge" axis="0 0 1"/>
+        <geom type="cylinder" size="0.04 0.01" mass="0.2"
+              contype="0" conaffinity="0"/>
+      </body>
+      <body name="wheel_right_body" pos="-0.1 -0.1 0">
+        <joint name="wheel_right" type="hinge" axis="0 0 1"/>
+        <geom type="cylinder" size="0.04 0.01" mass="0.2"
+              contype="0" conaffinity="0"/>
+      </body>
+    </body>
+  </worldbody>
+  <equality>
+    <joint joint1="rack" joint2="pinion"
+           polycoef="0 -0.025396825368 0 0 0"
+           solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="secondary" joint2="pinion" polycoef="0 -2 0 0 0"
+           solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="upper_rack" joint2="pinion"
+           polycoef="0 -0.050793650736 0 0 0"
+           solref="0.004 1" solimp="0.99 0.999 0.001"/>
+  </equality>
+</mujoco>

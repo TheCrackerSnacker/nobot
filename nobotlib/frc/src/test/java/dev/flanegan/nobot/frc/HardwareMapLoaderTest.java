@@ -57,11 +57,13 @@ class HardwareMapLoaderTest {
   }
 
   @Test
-  void loadsCheckedInHardwareMap() throws IOException {
-    var hardwareMap = HardwareMapLoader.load(Path.of("..", "..", "hardware-map.json"));
+  void loadsTestFixtureHardwareMap() throws IOException {
+    Path mapPath = Path.of("src", "test", "resources", "hardware-map", "hardware-map.json");
+    var hardwareMap = HardwareMapLoader.load(mapPath);
 
     assertEquals(
-        Path.of("..", "..", "scene.xml").toAbsolutePath().normalize(), hardwareMap.scenePath());
+        mapPath.toAbsolutePath().normalize().getParent().resolve("scene.xml"),
+        hardwareMap.scenePath());
     assertEquals(0, hardwareMap.motors().size());
     assertEquals(0, hardwareMap.encoders().size());
     assertEquals(0, hardwareMap.limitSwitches().size());

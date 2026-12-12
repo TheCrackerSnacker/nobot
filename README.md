@@ -47,21 +47,25 @@ not enter the core or FRC example.
 
 ## Model import and runtime mappings
 
-- `config.json` is consumed by `onshape-to-robot` and contains the CAD import
-  settings. Set `joint_properties.default.actuated` to `false` there so the
+- `example/nobot/config.json` is consumed by `onshape-to-robot` and contains the CAD import
+  settings. Run the exporter with `example/nobot/` as its working/output
+  directory. Set `joint_properties.default.actuated` to `false` there so the
   exporter does not generate MJCF actuators. The Java simulation applies motor
   torque directly and requires a model with no actuators; regenerate
-  `robot.xml` after changing the setting. The MuJoCo loader validates this but
-  does not edit MJCF.
+  `example/nobot/robot.xml` after changing the setting. The MuJoCo loader
+  validates this but does not edit MJCF.
 - `onshape-to-robot` now exports the relation coefficients and solver
   parameters directly, so no MJCF post-processing or manual relation/solver
-  overrides are needed. Do not edit generated `robot.xml` by hand.
-- `hardware-map.json` is consumed by `NobotSimulation` during desktop
-  simulation. It maps PWM motors, encoders, and limit switches to model joints
-  using the schema documented in [architecture.md](architecture.md). Omit
-  unconfigured devices rather than setting their ports to `null`. Only PWM
+  overrides are needed. Do not edit generated `robot.xml` by hand. Keep it
+  together with `scene.xml` and `assets/` in `example/nobot/`.
+- `example/nobot/hardware-map.json` is consumed by `NobotSimulation` during
+  desktop simulation. It maps PWM motors, encoders, and limit switches to model
+  joints using the schema documented in [architecture.md](architecture.md).
+  Omit unconfigured devices rather than setting their ports to `null`. Only PWM
   motor mappings are currently supported; Spark and Talon mappings are not
   part of the accepted schema.
+- The standalone viewer has an independent model copy in
+  `nobotviewer/model/`; keep its `scene.xml`, `robot.xml`, and `assets/` together.
 
 The FRC example runs through WPILib's desktop simulation task. For the
 standalone viewer controls, see
