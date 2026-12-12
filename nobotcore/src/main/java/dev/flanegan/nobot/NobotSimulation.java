@@ -7,7 +7,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import org.mujoco.MuJoCoLib;
 import org.mujoco.MuJoCoLib.mjData;
 import org.mujoco.MuJoCoLib.mjModel;
@@ -62,17 +64,17 @@ public final class NobotSimulation implements AutoCloseable {
         }
     }
 
-    public double getTimestep() {
+    public synchronized double getTimestep() {
         ensureOpen();
         return timestep;
     }
 
-    public double getTime() {
+    public synchronized double getTime() {
         ensureOpen();
         return manager.getCurrentSimulationTimeSeconds();
     }
 
-    public void step() {
+    public synchronized void step() {
         ensureOpen();
         mjData data = manager.getData();
         for (Motor motor : motors.values()) {
@@ -81,7 +83,7 @@ public final class NobotSimulation implements AutoCloseable {
         manager.step();
     }
 
-    public int advance(double seconds) {
+    public synchronized int advance(double seconds) {
         ensureOpen();
         if (!Double.isFinite(seconds) || seconds < 0.0) {
             throw new IllegalArgumentException("Advance duration must be finite and non-negative");
@@ -96,7 +98,7 @@ public final class NobotSimulation implements AutoCloseable {
         return steps;
     }
 
-    public void reset() {
+    public synchronized void reset() {
         ensureOpen();
         MuJoCoLib.mj_resetData(manager.getModel(), manager.getData());
         for (Motor motor : motors.values()) {
@@ -106,7 +108,7 @@ public final class NobotSimulation implements AutoCloseable {
         MuJoCoLib.mj_forward(manager.getModel(), manager.getData());
     }
 
-    public Motor getMotor(String name) {
+    public synchronized Motor getMotor(String name) {
         ensureOpen();
         Motor motor = motors.get(name);
         if (motor == null) {
@@ -115,17 +117,17 @@ public final class NobotSimulation implements AutoCloseable {
         return motor;
     }
 
-    public MotorState getMotorState(String name) {
+    public synchronized MotorState getMotorState(String name) {
         ensureOpen();
         return getMotor(name).getState(manager.getData());
     }
 
-    public List<String> getMotorNames() {
+    public synchronized List<String> getMotorNames() {
         ensureOpen();
         return List.copyOf(motors.keySet());
     }
 
-    public JointState getJoint(String name) {
+    public synchronized JointState getJoint(String name) {
         ensureOpen();
         int jointId = manager.getJointIndex(name);
         mjModel model = manager.getModel();
@@ -136,7 +138,7 @@ public final class NobotSimulation implements AutoCloseable {
                 manager.getData().qvel().get(dofAddress));
     }
 
-    public BodyPose getBody(String name) {
+    public synchronized BodyPose getBody(String name) {
         ensureOpen();
         int bodyId = manager.getBodyIndex(name);
         mjData data = manager.getData();
@@ -164,8 +166,21 @@ public final class NobotSimulation implements AutoCloseable {
         return manager.getModel();
     }
 
+    /**
+     * Runs a short visualization callback while holding the simulation lock.
+     *
+     * <p>The MuJoCo pointers are valid only while this callback runs. Do not retain
+     * them or mutate the model/data from the callback. This allows a renderer to
+     * read the live scene without racing simulation stepping or reset.
+     */
+    public synchronized void withNativeState(BiConsumer<mjModel, mjData> renderer) {
+        ensureOpen();
+        Objects.requireNonNull(renderer, "renderer");
+        renderer.accept(manager.getModel(), manager.getData());
+    }
+
     @Override
-    public void close() {
+    public synchronized void close() {
         if (!closed) {
             closed = true;
             manager.close();

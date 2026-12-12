@@ -5,4 +5,6 @@ pluginManagement {
     }
 }
 
+rootProject.name = "nobotviewer"
+
 includeBuild("../nobotcore")

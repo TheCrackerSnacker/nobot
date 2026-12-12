@@ -31,6 +31,18 @@ cd nobotcore
 .\gradlew test
 ```
 
+Run the standalone MuJoCo desktop viewer:
+
+```powershell
+cd nobotviewer
+.\gradlew run
+```
+
+It uses MuJoCo's renderer in a GLFW/OpenGL window. Run a hidden three-frame
+renderer smoke check with `.\gradlew viewerSmoke` (requires a working desktop
+OpenGL context). The viewer is a separate build, so GLFW/OpenGL dependencies do
+not enter the core or FRC example.
+
 ## Setup
 
 ```powershell

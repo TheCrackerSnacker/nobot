@@ -1,7 +1,7 @@
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 
 plugins {
-    java
+    `java-library`
 }
 
 group = "dev.flanegan.nobot"
@@ -13,8 +13,8 @@ repositories {
 }
 
 dependencies {
-    implementation(libs.mujoco.java)
-    implementation(libs.javacpp)
+    api(libs.mujoco.java)
+    api(libs.javacpp)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

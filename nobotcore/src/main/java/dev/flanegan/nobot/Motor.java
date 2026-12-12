@@ -8,7 +8,7 @@ public final class Motor {
     private final MotorConfig config;
     private final int dofAddress;
     private final int qposAddress;
-    private double voltage;
+    private volatile double voltage;
 
     Motor(MotorConfig config, mjModel model) {
         this.config = config;
