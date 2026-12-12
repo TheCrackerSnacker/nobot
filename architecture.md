@@ -70,7 +70,7 @@ The simulation project uses shared configuration and state types from core with 
 
 ### `NobotSimulation`
 
-`NobotSimulation` is the FRC-facing owner of desktop simulation setup and lifecycle. It accepts the hardware-map path, reads and validates the mapping, creates the configured WPILib simulation objects, connects them to the `sim` implementation, advances the simulation periodically, and manages reset and shutdown. Its periodic MuJoCo update runs on a WPILib `Notifier`; callers must close it when the desktop simulation ends.
+`NobotSimulation` is the FRC-facing owner of desktop simulation setup and lifecycle. It accepts the hardware-map path, reads and validates the mapping, creates the configured WPILib simulation objects, connects them to the `sim` implementation, advances the simulation when `periodic()` is called, and manages reset and shutdown. The robot application calls `periodic()` from its simulation loop; Nobot does not create a separate update thread. Callers must close it when the desktop simulation ends.
 
 The robot application selects this path at startup:
 
@@ -112,7 +112,7 @@ The first supported mapping categories are:
 Schema version 2 groups motor devices by type and uses arrays with explicit names:
 
 - Top level: `schema_version`, `scene_path`, `motors`, `encoders`, and `limit_switches`.
-- Motors: `motors` contains a `pwm` array `sparks` and `talons` to be added later. A PWM entry has a `pwm_port` and a nested `motor` config (`name`, `joint_name`, `max_voltage`, and `max_torque`). The Spark and Talon arrays are reserved for their device-specific configs; they must remain empty until those devices are supported by the runtime.
+- Motors: `motors` contains a `pwm` array. A PWM entry has a `pwm_port` and a nested `motor` config (`name`, `joint_name`, `max_voltage`, and `max_torque`). Spark and Talon mappings are not currently supported and are not accepted by the schema.
 - Encoders: an array of entries with `name`, `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`.
 - Limit switches: an array of entries with `name`, `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`.
 
@@ -148,7 +148,7 @@ Exporter and model constraints:
 - An external C++ simulator process.
 - JNI/UDP/TCP communication between Java and a separate simulator.
 - Shipping MuJoCo or its native toolchain to the roboRIO/SystemCore.
-- Extending the transitional Python simulator/client as the target runtime.
+- A Python simulator/client as the target runtime.
 - Supporting device types beyond encoders, PWM motor controllers, and limit switches.
 
 ## References

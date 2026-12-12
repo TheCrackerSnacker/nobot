@@ -7,6 +7,6 @@ pluginManagement {
 
 rootProject.name = "nobotviewer"
 
-includeBuild("../nobotcore") {
+includeBuild("../nobotlib") {
     name = "nobot"
 }

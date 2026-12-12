@@ -16,7 +16,7 @@ bindings and update logic do not share one implementation file.
 - Keep `NobotSimulation` responsible for coordinating setup, periodic updates,
   reset, and shutdown.
 - Preserve the existing hardware-map format and behavior.
-- Run the `nobotcore` FRC and simulation tests/builds to verify the refactor.
+- Run the `nobotlib` FRC and simulation tests/builds to verify the refactor.
 
 ## Milestone 2: Replace device names with deterministic id
 
