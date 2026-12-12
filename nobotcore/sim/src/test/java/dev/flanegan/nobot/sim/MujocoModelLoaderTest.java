@@ -10,12 +10,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class MujocoModelLoaderTest {
-    @Test
-    void rejectsModelsThatStillContainActuators(@TempDir Path tempDir) throws IOException {
-        Path model = tempDir.resolve("actuated.xml");
-        Files.writeString(
-                model,
-                """
+  @Test
+  void rejectsModelsThatStillContainActuators(@TempDir Path tempDir) throws IOException {
+    Path model = tempDir.resolve("actuated.xml");
+    Files.writeString(
+        model,
+        """
                 <mujoco>
                   <worldbody>
                     <body>
@@ -29,8 +29,8 @@ class MujocoModelLoaderTest {
                 </mujoco>
                 """);
 
-        IllegalArgumentException exception =
-                assertThrows(IllegalArgumentException.class, () -> MujocoModelLoader.load(model));
-        assertTrue(exception.getMessage().contains("joint_properties.default.actuated=false"));
-    }
+    IllegalArgumentException exception =
+        assertThrows(IllegalArgumentException.class, () -> MujocoModelLoader.load(model));
+    assertTrue(exception.getMessage().contains("joint_properties.default.actuated=false"));
+  }
 }

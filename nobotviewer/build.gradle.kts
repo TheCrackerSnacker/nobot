@@ -2,6 +2,7 @@ import org.gradle.jvm.toolchain.JavaLanguageVersion
 
 plugins {
     application
+    id("com.diffplug.spotless") version "8.6.0"
 }
 
 group = "dev.flanegan.nobot"
@@ -58,3 +59,56 @@ tasks.register<JavaExec>("viewerSmoke") {
         "3",
     )
 }
+
+// Spotless formatting
+tasks.named("compileJava") {
+    dependsOn("spotlessApply")
+}
+spotless {
+    java {
+        target(
+            fileTree(".") {
+                include("**/*.java")
+                exclude("**/build/**", "**/build-*/**")
+            },
+        )
+        toggleOffOn()
+        googleJavaFormat()
+        removeUnusedImports()
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+    groovyGradle {
+        target(
+            fileTree(".") {
+                include("**/*.gradle")
+                exclude("**/build/**", "**/build-*/**")
+            },
+        )
+        greclipse()
+        leadingTabsToSpaces(4)
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+    json {
+        target(
+            fileTree(".") {
+                include("**/*.json")
+                exclude("**/build/**", "**/build-*/**", ".wpilib/**")
+            },
+        )
+        gson().indentWithSpaces(2)
+    }
+    format("misc") {
+        target(
+            fileTree(".") {
+                include("**/*.md", "**/.gitignore")
+                exclude("**/build/**", "**/build-*/**")
+            },
+        )
+        trimTrailingWhitespace()
+        leadingTabsToSpaces(2)
+        endWithNewline()
+    }
+}
+
