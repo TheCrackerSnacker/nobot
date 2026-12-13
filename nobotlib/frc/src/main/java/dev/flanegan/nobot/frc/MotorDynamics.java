@@ -8,6 +8,7 @@ import org.wpilib.math.system.DCMotor;
 
 /** A motor model which converts applied voltage and angular speed to joint torque. */
 public final class MotorDynamics {
+  /** Standard FRC voltage. */
   public static final double DEFAULT_REFERENCE_VOLTS = 12.0;
 
   private static final Map<String, DCMotor> BUILT_IN_MOTORS =
@@ -64,7 +65,7 @@ public final class MotorDynamics {
   }
 
   /**
-   * Creates a model from manufacturer datasheet values, using the default 12 V reference.
+   * Creates a model from manufacturer datasheet values, using {@link MotorDynamics#DEFAULT_REFERENCE_VOLTS}.
    *
    * @param stallAmps stall current in amperes
    * @param stallTorqueNm stall torque in newton-meters
