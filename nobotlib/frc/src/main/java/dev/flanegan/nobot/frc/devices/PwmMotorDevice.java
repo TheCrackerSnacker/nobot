@@ -4,7 +4,6 @@ import dev.flanegan.nobot.core.JointState;
 import dev.flanegan.nobot.frc.AvionicsID;
 import dev.flanegan.nobot.frc.MotorDynamics;
 import dev.flanegan.nobot.sim.MujocoSimulation;
-
 import org.wpilib.simulation.PWMMotorControllerSim;
 
 public final class PwmMotorDevice extends MotorDevice<Object> {

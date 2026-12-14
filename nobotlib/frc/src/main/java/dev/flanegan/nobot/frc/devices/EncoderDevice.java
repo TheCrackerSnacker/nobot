@@ -3,7 +3,6 @@ package dev.flanegan.nobot.frc.devices;
 import dev.flanegan.nobot.core.JointState;
 import dev.flanegan.nobot.frc.AvionicsID;
 import dev.flanegan.nobot.sim.MujocoSimulation;
-
 import org.wpilib.simulation.EncoderSim;
 
 public final class EncoderDevice extends SimpleDevice<Object> {

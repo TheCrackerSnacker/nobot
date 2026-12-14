@@ -6,12 +6,11 @@ import dev.flanegan.nobot.frc.AvionicsID;
 import dev.flanegan.nobot.frc.JsonHelper;
 import dev.flanegan.nobot.frc.MotorDynamicsParser;
 import dev.flanegan.nobot.frc.NobotDevice;
-import dev.flanegan.nobot.frc.devices.TalonFxsDevice;
 import dev.flanegan.nobot.frc.processors.NobotProcessorSupport;
 import java.util.Set;
 
 public final class TalonFXSProcessor extends NobotProcessorSupport<TalonFXS> {
-  public TalonFxsProcessor() {
+  public TalonFXSProcessor() {
     super("talon_fxs", TalonFXS.class);
   }
 
@@ -24,7 +23,7 @@ public final class TalonFXSProcessor extends NobotProcessorSupport<TalonFXS> {
   public NobotDevice<TalonFXS> loadJson(JsonNode data, AvionicsID aid) {
     JsonHelper.requireFields(data, Set.of("joint", "motor"), Set.of());
     requireCanAddress(aid);
-    return new TalonFxsDevice(
+    return new TalonFXSDevice(
         aid, JsonHelper.text(data, "joint"), MotorDynamicsParser.parse(data.get("motor")));
   }
 }

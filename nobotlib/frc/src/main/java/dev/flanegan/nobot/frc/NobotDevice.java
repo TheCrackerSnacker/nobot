@@ -2,7 +2,6 @@ package dev.flanegan.nobot.frc;
 
 import dev.flanegan.nobot.core.MotorConfig;
 import dev.flanegan.nobot.sim.MujocoSimulation;
-
 import java.util.List;
 
 /** Runtime behavior for one device configured in the hardware map. */

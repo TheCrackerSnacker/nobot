@@ -2,7 +2,6 @@ package dev.flanegan.nobot.frc.devices;
 
 import dev.flanegan.nobot.frc.AvionicsID;
 import dev.flanegan.nobot.sim.MujocoSimulation;
-
 import org.wpilib.simulation.DIOSim;
 
 public final class LimitSwitchDevice extends SimpleDevice<Object> {

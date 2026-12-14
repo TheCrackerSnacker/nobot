@@ -6,7 +6,6 @@ import dev.flanegan.nobot.frc.AvionicsID;
 import dev.flanegan.nobot.frc.MotorDynamics;
 import dev.flanegan.nobot.frc.NobotDevice;
 import dev.flanegan.nobot.sim.MujocoSimulation;
-
 import java.util.List;
 import org.wpilib.system.RobotController;
 
