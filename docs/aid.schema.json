@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Nobot Avionics ID",
+  "description": "Validates a transport-specific avionics address.",
+  "type": "object",
+  "oneOf": [
+    {
+      "properties": {
+        "transport": {
+          "const": "can"
+        },
+        "id": {
+          "$ref": "#/$defs/nonNegativeInteger"
+        },
+        "canbus": {
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      },
+      "required": [
+        "transport",
+        "id",
+        "canbus"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "transport": {
+          "const": "i2c"
+        },
+        "id": {
+          "$ref": "#/$defs/nonNegativeInteger"
+        },
+        "i2cbus": {
+          "$ref": "#/$defs/nonNegativeInteger"
+        }
+      },
+      "required": [
+        "transport",
+        "id",
+        "i2cbus"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "transport": {
+          "const": "usb"
+        },
+        "port": {
+          "$ref": "#/$defs/nonNegativeInteger"
+        }
+      },
+      "required": [
+        "transport",
+        "port"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "transport": {
+          "const": "io"
+        },
+        "port": {
+          "$ref": "#/$defs/nonNegativeInteger"
+        }
+      },
+      "required": [
+        "transport",
+        "port"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "nonNegativeInteger": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

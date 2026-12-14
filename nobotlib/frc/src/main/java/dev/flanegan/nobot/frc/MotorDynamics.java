@@ -38,7 +38,11 @@ public final class MotorDynamics {
   private final DCMotor motor;
   private final double referenceVolts;
 
-  private MotorDynamics(DCMotor motor, double referenceVolts) {
+  public MotorDynamics(DCMotor motor) {
+    this(motor, motor.nominalVoltage);
+  }
+
+  public MotorDynamics(DCMotor motor, double referenceVolts) {
     this.motor = Objects.requireNonNull(motor, "motor");
     if (!Double.isFinite(referenceVolts) || referenceVolts <= 0.0) {
       throw new IllegalArgumentException("reference_volts must be finite and greater than zero");
@@ -56,7 +60,7 @@ public final class MotorDynamics {
     if (model == null) {
       throw new IllegalArgumentException("Unknown built-in motor: " + identifier);
     }
-    return new MotorDynamics(model, model.nominalVoltage);
+    return new MotorDynamics(model);
   }
 
   /** Returns the accepted built-in identifiers. Identifier matching is case-insensitive. */
@@ -65,7 +69,8 @@ public final class MotorDynamics {
   }
 
   /**
-   * Creates a model from manufacturer datasheet values, using {@link MotorDynamics#DEFAULT_REFERENCE_VOLTS}.
+   * Creates a model from manufacturer datasheet values, using {@link
+   * MotorDynamics#DEFAULT_REFERENCE_VOLTS}.
    *
    * @param stallAmps stall current in amperes
    * @param stallTorqueNm stall torque in newton-meters
@@ -96,7 +101,6 @@ public final class MotorDynamics {
     requirePositiveFinite(stallTorqueNm, "stall_torque_Nm");
     requireNonNegativeFinite(freeSpeedAmps, "free_speed_amps");
     requirePositiveFinite(freeSpeedRpm, "free_speed_rpm");
-    requirePositiveFinite(referenceVolts, "reference_volts");
     if (freeSpeedAmps >= stallAmps) {
       throw new IllegalArgumentException("free_speed_amps must be less than stall_amps");
     }

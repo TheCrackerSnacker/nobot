@@ -27,15 +27,15 @@ Instead of each device having a special name (used for debugging purposes only)
 assigned in the hardware-map.json, we will use the following format to
 uniquely identify each device.
 
-`joint_name[transport_method#id...]`
+`device_type[transport:address]`
 
 For an encoder on channels 1 and 2 on joint arm:
 
-`arm[DIO#1#2]`
+`encoder[io:1.2]`
 
 For a CAN spark max driving front_left_azimuth on a CANivore with id 4:
 
-`front_left_azimuth[canivore#4]`
+`sparkmax[can:canivore.4]`
 
 
 ### Milestone 3: Improve motor simulation
@@ -85,6 +85,12 @@ Add support for the following:
 
 More motor controllers may come in the future, but the above represent
 by far the most used.
+
+### Milestone 4.1 Reduce code duplication (especially in Device hierarchy)
+
+### Milestone 4.2 Cause devices to own their own state instead of behaving like pure functions
+
+### Milestone 4.3 Add Units library support to frc
 
 
 ### Milestone 5: Implement full simulation for example project

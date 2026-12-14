@@ -1,151 +1,109 @@
 package dev.flanegan.nobot.frc;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 final class HardwareMapLoader {
-  private static final int SUPPORTED_SCHEMA_VERSION = 3;
+  private static final long MINIMUM_SCHEMA_VERSION = 4;
   private static final ObjectMapper JSON =
-      new ObjectMapper()
-          .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
-          .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
-          .enable(DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES)
-          .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-          .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+      new ObjectMapper(JsonFactory.builder().enable(JsonReadFeature.ALLOW_JAVA_COMMENTS).build());
 
   private HardwareMapLoader() {}
 
   static HardwareMap load(Path hardwareMapPath) throws IOException {
+    return load(hardwareMapPath, NobotProcessorRegistry.builtins());
+  }
+
+  static HardwareMap load(Path hardwareMapPath, NobotProcessorRegistry processors)
+      throws IOException {
+    if (processors == null) {
+      throw new IllegalArgumentException("Processor registry must not be null");
+    }
     Path mapPath = hardwareMapPath.toAbsolutePath().normalize();
     if (!Files.isRegularFile(mapPath)) {
       throw new IOException("Hardware map does not exist: " + mapPath);
     }
 
-    HardwareMapDocument document;
+    JsonNode document;
     try (var input = Files.newInputStream(mapPath)) {
-      try {
-        document = JSON.readValue(input, HardwareMapDocument.class);
-      } catch (JsonProcessingException exception) {
-        throw new IOException(
-            "Invalid hardware map " + mapPath + ": " + validationMessage(exception), exception);
-      }
+      document = JSON.readTree(input);
+    } catch (JsonProcessingException exception) {
+      throw new IOException(
+          "Invalid hardware map " + mapPath + ": " + exception.getOriginalMessage(), exception);
     }
-    if (document == null) {
+    if (document == null || !document.isObject()) {
       throw new IOException("Hardware map must be a JSON object: " + mapPath);
     }
 
     try {
-      return new HardwareMap(
-          mapPath.getParent().resolve(document.scenePath()).normalize(),
-          document.motors().pwm().stream().map(PwmMotorDocument::toConfig).toList(),
-          document.motors().can().stream().map(CanMotorDocument::toConfig).toList(),
-          document.encoders().stream().map(EncoderDocument::toConfig).toList(),
-          document.limitSwitches().stream().map(LimitSwitchDocument::toConfig).toList());
+      validateDocumentVersion(document);
+      String scenePath = JsonHelper.text(document, "scene_path");
+      JsonNode deviceEntries = document.get("devices");
+      if (deviceEntries == null || !deviceEntries.isArray()) {
+        throw new IllegalArgumentException("Hardware-map 'devices' must be an array");
+      }
+
+      Map<AvionicsID, NobotDevice<?>> devices = new LinkedHashMap<>();
+      for (int index = 0; index < deviceEntries.size(); index++) {
+        JsonNode entry = deviceEntries.get(index);
+        try {
+          validateDeviceEnvelope(entry);
+          AvionicsID aid = AIDResolver.resolve(entry);
+          NobotProcessor<?> processor = processors.forType(aid.type());
+          NobotDevice<?> device = loadDevice(processor, entry.get("data"), aid);
+          if (devices.putIfAbsent(aid, device) != null) {
+            throw new IllegalArgumentException("Duplicate AID: " + aid);
+          }
+        } catch (IllegalArgumentException exception) {
+          throw new IllegalArgumentException(
+              "Invalid hardware-map device at index " + index + ": " + exception.getMessage(),
+              exception);
+        }
+      }
+
+      return new HardwareMap(mapPath.getParent().resolve(scenePath).normalize(), devices);
     } catch (IllegalArgumentException exception) {
       throw new IOException(
           "Invalid hardware map " + mapPath + ": " + exception.getMessage(), exception);
     }
   }
 
-  private static String validationMessage(JsonProcessingException exception) {
-    Throwable cause = exception;
-    String message = exception.getOriginalMessage();
-    while (cause != null) {
-      if (cause instanceof IllegalArgumentException && cause.getMessage() != null) {
-        message = cause.getMessage();
-        break;
-      }
-      cause = cause.getCause();
+  private static void validateDocumentVersion(JsonNode document) {
+    int schemaVersion = JsonHelper.integer(document, "schema_version");
+    if (schemaVersion < MINIMUM_SCHEMA_VERSION) {
+      throw new IllegalArgumentException(
+          "Unsupported hardware-map schema_version: " + schemaVersion);
     }
-    if (exception instanceof JsonMappingException mappingException
-        && !mappingException.getPathReference().isBlank()) {
-      return message + " at " + mappingException.getPathReference();
-    }
-    return message;
   }
 
-  private record HardwareMapDocument(
-      @JsonProperty(value = "schema_version", required = true) int schemaVersion,
-      @JsonProperty(value = "scene_path", required = true) String scenePath,
-      @JsonProperty(value = "motors", required = true) MotorGroups motors,
-      @JsonProperty(value = "encoders", required = true) List<EncoderDocument> encoders,
-      @JsonProperty(value = "limit_switches", required = true)
-          List<LimitSwitchDocument> limitSwitches) {
-    private HardwareMapDocument {
-      if (schemaVersion != SUPPORTED_SCHEMA_VERSION) {
-        throw new IllegalArgumentException(
-            "Unsupported hardware-map schema_version: " + schemaVersion);
+  private static void validateDeviceEnvelope(JsonNode entry) {
+    if (entry == null || !entry.isObject()) {
+      throw new IllegalArgumentException("Device entry must be an object");
+    }
+    for (String field : new String[] {"type", "avionics", "data"}) {
+      if (!entry.has(field)) {
+        throw new IllegalArgumentException("Missing required device field '" + field + "'");
       }
-      if (scenePath == null || scenePath.isBlank()) {
-        throw new IllegalArgumentException("Missing non-empty 'scene_path' for hardware map");
+    }
+    var fields = entry.fieldNames();
+    while (fields.hasNext()) {
+      String field = fields.next();
+      if (!field.equals("type") && !field.equals("avionics") && !field.equals("data")) {
+        throw new IllegalArgumentException("Unrecognized device field '" + field + "'");
       }
     }
   }
 
-  private record MotorGroups(
-      @JsonProperty(value = "pwm", required = true) List<PwmMotorDocument> pwm,
-      @JsonProperty(value = "can", required = true) List<CanMotorDocument> can) {}
-
-  private record PwmMotorDocument(
-      @JsonProperty(value = "pwm_port", required = true) int pwmPort,
-      @JsonProperty(value = "joint_name", required = true) String jointName,
-      @JsonProperty(value = "motor", required = true)
-          @JsonDeserialize(using = MotorDynamicsDeserializer.class)
-          MotorDynamics motor) {
-    private PwmMotorConfig toConfig() {
-      return new PwmMotorConfig(pwmPort, DeviceId.pwm(jointName, pwmPort), jointName, motor);
-    }
-  }
-
-  private record CanMotorDocument(
-      @JsonProperty(value = "bus_name", required = true) String busName,
-      @JsonProperty(value = "device_id", required = true) int deviceId,
-      @JsonProperty(value = "joint_name", required = true) String jointName,
-      @JsonProperty(value = "motor", required = true)
-          @JsonDeserialize(using = MotorDynamicsDeserializer.class)
-          MotorDynamics motor) {
-    private CanMotorConfig toConfig() {
-      CanDeviceId canDevice = new CanDeviceId(busName, deviceId);
-      return new CanMotorConfig(canDevice, jointName, motor);
-    }
-  }
-
-  private record EncoderDocument(
-      @JsonProperty(value = "dio_a", required = true) int dioA,
-      @JsonProperty(value = "dio_b", required = true) int dioB,
-      @JsonProperty(value = "joint_name", required = true) String jointName,
-      @JsonProperty(value = "distance_per_joint_unit", required = true)
-          double distancePerJointUnit) {
-    private EncoderConfig toConfig() {
-      return new EncoderConfig(
-          DeviceId.dio(jointName, dioA, dioB), dioA, dioB, jointName, distancePerJointUnit);
-    }
-  }
-
-  private record LimitSwitchDocument(
-      @JsonProperty(value = "dio_port", required = true) int dioPort,
-      @JsonProperty(value = "joint_name", required = true) String jointName,
-      @JsonProperty(value = "threshold_position", required = true) double thresholdPosition,
-      @JsonProperty(value = "trigger_when", required = true)
-          LimitSwitchConfig.TriggerWhen triggerWhen,
-      @JsonProperty(value = "active_value", required = true) boolean activeValue) {
-    private LimitSwitchConfig toConfig() {
-      return new LimitSwitchConfig(
-          DeviceId.dio(jointName, dioPort),
-          dioPort,
-          jointName,
-          thresholdPosition,
-          triggerWhen,
-          activeValue);
-    }
+  private static <T> NobotDevice<?> loadDevice(
+      NobotProcessor<T> processor, JsonNode data, AvionicsID aid) {
+    return processor.loadJson(data, aid);
   }
 }

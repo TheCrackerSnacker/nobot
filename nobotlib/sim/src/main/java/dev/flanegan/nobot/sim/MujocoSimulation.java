@@ -27,6 +27,7 @@ import org.mujoco.MuJoCoModelManager;
 public final class MujocoSimulation implements AutoCloseable {
   private final MuJoCoModelManager manager;
   private final Map<String, MujocoMotor> motors;
+  private final List<String> motorNames;
   private final double timestep;
   private double accumulatedSeconds;
   private boolean closed;
@@ -36,13 +37,13 @@ public final class MujocoSimulation implements AutoCloseable {
       throw new IllegalArgumentException("Motor configurations must not be null");
     }
 
-    Set<String> motorNames = new HashSet<>();
+    Set<String> configuredMotorNames = new HashSet<>();
     Set<String> motorJoints = new HashSet<>();
     for (MotorConfig config : motorConfigs) {
       if (config == null) {
         throw new IllegalArgumentException("Motor configuration must not be null");
       }
-      if (!motorNames.add(config.name())) {
+      if (!configuredMotorNames.add(config.name())) {
         throw new IllegalArgumentException("Duplicate motor name: " + config.name());
       }
       if (!motorJoints.add(config.jointName())) {
@@ -65,6 +66,7 @@ public final class MujocoSimulation implements AutoCloseable {
         boundMotors.put(config.name(), motor);
       }
       motors = Collections.unmodifiableMap(new LinkedHashMap<>(boundMotors));
+      this.motorNames = List.copyOf(motors.keySet());
       timestep = manager.getTimestepSeconds();
       MuJoCoLib.mj_forward(model, manager.getData());
     } catch (RuntimeException exception) {
@@ -85,6 +87,10 @@ public final class MujocoSimulation implements AutoCloseable {
 
   public void step() {
     ensureOpen();
+    stepInternal();
+  }
+
+  private void stepInternal() {
     mjData data = manager.getData();
     for (MujocoMotor motor : motors.values()) {
       motor.apply(data);
@@ -100,7 +106,7 @@ public final class MujocoSimulation implements AutoCloseable {
     accumulatedSeconds += seconds;
     int steps = 0;
     while (accumulatedSeconds + timestep * 1e-12 >= timestep) {
-      step();
+      stepInternal();
       accumulatedSeconds -= timestep;
       steps++;
     }
@@ -119,6 +125,10 @@ public final class MujocoSimulation implements AutoCloseable {
 
   public MujocoMotor getMotor(String name) {
     ensureOpen();
+    return findMotor(name);
+  }
+
+  private MujocoMotor findMotor(String name) {
     MujocoMotor motor = motors.get(name);
     if (motor == null) {
       throw new IllegalArgumentException("Motor not found: " + name);
@@ -128,12 +138,12 @@ public final class MujocoSimulation implements AutoCloseable {
 
   public MotorState getMotorState(String name) {
     ensureOpen();
-    return getMotor(name).getState(manager.getData());
+    return findMotor(name).getState(manager.getData());
   }
 
   public List<String> getMotorNames() {
     ensureOpen();
-    return List.copyOf(motors.keySet());
+    return motorNames;
   }
 
   public JointState getJoint(String name) {
@@ -163,12 +173,10 @@ public final class MujocoSimulation implements AutoCloseable {
   }
 
   mjData getDataForTesting() {
-    ensureOpen();
     return manager.getData();
   }
 
   mjModel getModelForTesting() {
-    ensureOpen();
     return manager.getModel();
   }
 

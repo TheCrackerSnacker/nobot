@@ -1,14 +1,14 @@
 package dev.flanegan.nobot.frc;
 
-import com.ctre.phoenix6.hardware.TalonFX;
-import com.ctre.phoenix6.hardware.TalonFXS;
-import com.revrobotics.spark.SparkFlex;
-import com.revrobotics.spark.SparkMax;
+import dev.flanegan.nobot.core.MotorConfig;
 import dev.flanegan.nobot.sim.MujocoSimulation;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Objects;
-import java.util.stream.Stream;
+import java.util.Set;
 
 /**
  * Connects WPILib simulation I/O to a MuJoCo plant using a hardware-map file.
@@ -19,33 +19,37 @@ public final class NobotSimulation implements AutoCloseable {
   private static final double MAX_UPDATE_SECONDS = 0.1;
 
   private final MujocoSimulation simulation;
-  private final PwmMotorBindings motors;
-  private final CanMotorBindings canMotors;
-  private final EncoderBindings encoders;
-  private final LimitSwitchBindings limitSwitches;
+  private final HardwareMap hardwareMap;
+  private final NobotProcessorRegistry processors;
+  private final List<NobotDevice<?>> devices;
+  private final Set<AvionicsID> registeredAids = new java.util.HashSet<>();
+  private final Set<Object> registeredObjects =
+      java.util.Collections.newSetFromMap(new IdentityHashMap<>());
   private long previousUpdateNanos;
+  private boolean periodicStarted;
   private boolean closed;
 
   public NobotSimulation(Path hardwareMapPath) throws IOException {
+    this(hardwareMapPath, NobotProcessorRegistry.builtins());
+  }
+
+  public NobotSimulation(Path hardwareMapPath, NobotProcessorRegistry processors)
+      throws IOException {
     Objects.requireNonNull(hardwareMapPath, "hardwareMapPath");
-    HardwareMap hardwareMap = HardwareMapLoader.load(hardwareMapPath);
-    simulation =
-        new MujocoSimulation(
-            hardwareMap.scenePath(),
-            Stream.concat(
-                    hardwareMap.motors().stream().map(PwmMotorConfig::simulationConfig),
-                    hardwareMap.canMotors().stream().map(CanMotorConfig::simulationConfig))
-                .toList());
+    this.processors = Objects.requireNonNull(processors, "processors");
+    hardwareMap = HardwareMapLoader.load(hardwareMapPath, processors);
+    devices = List.copyOf(hardwareMap.devices().values());
+    List<MotorConfig> motorConfigs =
+        devices.stream().flatMap(device -> device.motorConfigs().stream()).toList();
+    simulation = new MujocoSimulation(hardwareMap.scenePath(), motorConfigs);
 
     try {
-      motors = new PwmMotorBindings(hardwareMap.motors(), simulation);
-      canMotors =
-          hardwareMap.canMotors().isEmpty()
-              ? null
-              : new CanMotorBindings(hardwareMap.canMotors(), simulation);
-      encoders = new EncoderBindings(hardwareMap.encoders());
-      limitSwitches = new LimitSwitchBindings(hardwareMap.limitSwitches());
-      updateSensors();
+      for (NobotDevice<?> device : devices) {
+        device.bindToMujoco(simulation);
+        if (!device.requiresRegistration()) {
+          device.updateSensors(0.0);
+        }
+      }
       previousUpdateNanos = System.nanoTime();
     } catch (RuntimeException exception) {
       simulation.close();
@@ -61,11 +65,63 @@ public final class NobotSimulation implements AutoCloseable {
   public void reset() {
     ensureOpen();
     simulation.reset();
-    if (canMotors != null) {
-      canMotors.reset();
+    for (NobotDevice<?> device : devices) {
+      if (!device.requiresRegistration() || registeredAids.contains(device.aid())) {
+        device.reset();
+      }
     }
-    updateSensors();
     previousUpdateNanos = System.nanoTime();
+  }
+
+  /**
+   * Binds application-owned vendor objects to matching configured devices.
+   *
+   * <p>Processors are selected by closest compatible class. Equally specific matches are errors; a
+   * failed AID lookup never falls back to another processor.
+   */
+  public void register(Object... vendorDevices) {
+    ensureOpen();
+    if (periodicStarted) {
+      throw new IllegalStateException("Vendor devices must be registered before periodic updates");
+    }
+    Objects.requireNonNull(vendorDevices, "vendorDevices");
+    List<BindingRequest> requests = new ArrayList<>();
+    Set<AvionicsID> requestedAids = new java.util.HashSet<>();
+    Set<Object> requestedObjects = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+    for (Object vendorDevice : vendorDevices) {
+      Objects.requireNonNull(vendorDevice, "vendor device");
+      if (!requestedObjects.add(vendorDevice) || registeredObjects.contains(vendorDevice)) {
+        throw new IllegalArgumentException("Vendor device has already been registered");
+      }
+      NobotProcessorRegistry.ProcessorMatch match = processors.forDevice(vendorDevice);
+      AvionicsID aid =
+          Objects.requireNonNull(
+              getDeviceAID(match.processor(), vendorDevice),
+              "Processor returned a null runtime AID");
+      if (!aid.type().equals(match.processor().getTypeName())) {
+        throw new IllegalArgumentException(
+            "Processor '"
+                + match.processor().getTypeName()
+                + "' returned runtime AID with type '"
+                + aid.type()
+                + "'");
+      }
+      NobotDevice<?> configuredDevice = hardwareMap.devices().get(aid);
+      if (configuredDevice == null) {
+        throw new IllegalArgumentException("No configured NobotDevice matches runtime AID " + aid);
+      }
+      if (registeredAids.contains(aid) || !requestedAids.add(aid)) {
+        throw new IllegalArgumentException("A vendor device is already registered for AID " + aid);
+      }
+      requests.add(new BindingRequest(vendorDevice, aid, configuredDevice));
+    }
+
+    for (BindingRequest request : requests) {
+      bind(request.device(), request.vendorDevice());
+      registeredAids.add(request.aid());
+      registeredObjects.add(request.vendorDevice());
+    }
   }
 
   /**
@@ -75,47 +131,23 @@ public final class NobotSimulation implements AutoCloseable {
    */
   public void periodic() {
     ensureOpen();
-    if (canMotors != null) {
-      canMotors.validateAllBound();
+    if (!periodicStarted) {
+      for (NobotDevice<?> device : devices) {
+        if (device.requiresRegistration() && !registeredAids.contains(device.aid())) {
+          throw new IllegalStateException(
+              "Configured device " + device.aid() + " has no registered vendor object");
+        }
+      }
+      periodicStarted = true;
     }
 
     long now = System.nanoTime();
     double elapsedSeconds =
         Math.clamp((now - previousUpdateNanos) / 1_000_000_000.0, 0.0, MAX_UPDATE_SECONDS);
     previousUpdateNanos = now;
-    motors.updateMotorInputs(simulation);
-    if (canMotors != null) {
-      canMotors.updateMotorInputs();
-    }
+    devices.forEach(NobotDevice::applyInputs);
     simulation.advance(elapsedSeconds);
-    if (canMotors != null) {
-      canMotors.updateControllerSensors(elapsedSeconds);
-    }
-    updateSensors();
-  }
-
-  /** Binds a REV SPARK MAX instance to its matching {@code motors.can} entry. */
-  public void bindSparkMax(SparkMax controller) {
-    ensureOpen();
-    requireCanMotorBindings().bind(controller);
-  }
-
-  /** Binds a REV SPARK Flex instance to its matching {@code motors.can} entry. */
-  public void bindSparkFlex(SparkFlex controller) {
-    ensureOpen();
-    requireCanMotorBindings().bind(controller);
-  }
-
-  /** Binds a CTRE Talon FX instance to its matching {@code motors.can} entry. */
-  public void bindTalonFX(TalonFX controller) {
-    ensureOpen();
-    requireCanMotorBindings().bind(controller);
-  }
-
-  /** Binds a CTRE Talon FXS instance to its matching {@code motors.can} entry. */
-  public void bindTalonFXS(TalonFXS controller) {
-    ensureOpen();
-    requireCanMotorBindings().bind(controller);
+    devices.forEach(device -> device.updateSensors(elapsedSeconds));
   }
 
   @Override
@@ -127,9 +159,18 @@ public final class NobotSimulation implements AutoCloseable {
     simulation.close();
   }
 
-  private void updateSensors() {
-    encoders.update(simulation);
-    limitSwitches.update(simulation);
+  private static AvionicsID getDeviceAID(NobotProcessor<?> processor, Object device) {
+    return getDeviceAIDUnchecked(processor, device);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <T> AvionicsID getDeviceAIDUnchecked(NobotProcessor<T> processor, Object device) {
+    return processor.getDeviceAID((T) device);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <T> void bind(NobotDevice<T> configuredDevice, Object vendorDevice) {
+    configuredDevice.bind((T) vendorDevice);
   }
 
   private void ensureOpen() {
@@ -138,10 +179,5 @@ public final class NobotSimulation implements AutoCloseable {
     }
   }
 
-  private CanMotorBindings requireCanMotorBindings() {
-    if (canMotors == null) {
-      throw new IllegalStateException("No CAN motors are configured in the hardware map");
-    }
-    return canMotors;
-  }
+  private record BindingRequest(Object vendorDevice, AvionicsID aid, NobotDevice<?> device) {}
 }

@@ -57,32 +57,24 @@ Core must remain free of WPILib and MuJoCo types and dependencies so it can be u
 
 The FRC layer translates between robot-facing WPILib and vendor simulation APIs and the MuJoCo implementation. Robot code should continue to command motor controllers and read sensors through its normal APIs.
 
-The adapters cover:
+Built-in device processors create PWM motor, CAN motor, encoder, and limit
+switch devices. Each device owns its WPILib simulation connector and implements
+the common input, sensor, reset, and MuJoCo-binding lifecycle. CAN motor
+processors bind the application's existing vendor controller object, apply its
+simulated output to the plant, and update its simulated rotor sensors.
 
-- **PWM motor controllers:** calculate motor torque from simulated PWM output,
-  the selected `MotorDynamics` profile, and joint speed.
-- **CAN motor controllers:** connect a robot application's existing vendor
-  controller object to its matching hardware-map entry, then pass applied motor
-  voltage into the plant and update the vendor's simulated rotor sensors from
-  the simulated joint state.
-- **Encoders:** expose model state through the corresponding WPILib encoder simulation object.
-- **Limit switches:** expose model-derived switch state through the corresponding WPILib digital-input simulation object.
-
-For CAN motors, create controllers through the normal vendor APIs, then register
-each configured device once with the matching `NobotSimulation` method:
+Register application-owned CAN controllers once using the generic entry point:
 
 ```java
-nobotSimulation.bindSparkMax(sparkMax);
-nobotSimulation.bindSparkFlex(sparkFlex);
-nobotSimulation.bindTalonFX(talonFX);
-nobotSimulation.bindTalonFXS(talonFXS);
+nobotSimulation.register(sparkMax, talonFX);
 ```
 
-Only call the method matching the object's actual vendor type. The controller's
-bus and device id must match one `motors.can` entry. Every configured CAN motor
-must be registered before `periodic()` runs; duplicate or unmatched bindings
-are rejected. Controller objects remain owned and closed by the robot
-application.
+The registry chooses the closest compatible processor class; tied matches,
+duplicate registrations, and unmatched AIDs fail. Every configured CAN motor
+must be registered before `periodic()` runs. Controller objects remain owned
+and closed by the robot application. Port-based devices are configured and
+simulated directly from their IO addresses, so they do not require runtime
+registration.
 
 The FRC artifact compiles against REVLib and Phoenix 6 Java APIs using
 compile-only dependencies; it does not bundle vendor Java or native runtime
@@ -97,7 +89,7 @@ The simulation project uses shared configuration and state types from core with 
 
 ### `NobotSimulation`
 
-`NobotSimulation` is the FRC-facing owner of desktop simulation setup and lifecycle. It accepts the hardware-map path, reads and validates the mapping, creates the configured WPILib simulation objects, connects them to the `sim` implementation, advances the simulation when `periodic()` is called, and manages reset and shutdown. The robot application calls `periodic()` from its simulation loop; Nobot does not create a separate update thread. Callers must close it when the desktop simulation ends.
+`NobotSimulation` is the FRC-facing owner of desktop simulation setup and lifecycle. It accepts the hardware-map path and a processor registry, reads and validates the mapping, creates the MuJoCo plant from configured device motor requirements, and provides each device with a `MujocoMap` compatibility facade. It dispatches input, sensor, reset, and shutdown operations to configured devices. The robot application calls `periodic()` from its simulation loop; Nobot does not create a separate update thread. Callers must close it when the desktop simulation ends.
 
 The robot application selects this path at startup:
 
@@ -128,72 +120,61 @@ The desktop simulation runtime includes `nobot.sim` and its MuJoCo native depend
 
 ## Hardware mapping
 
-`example/nobot/hardware-map.json` is runtime configuration for the FRC example. `NobotSimulation` takes its path, resolves `scene_path` relative to the map file, and maps configured WPILib endpoints to model elements implemented by `sim`. The map is separate from the Onshape-to-robot exporter configuration and is not consumed by the exporter.
+`example/nobot/hardware-map.json` is runtime configuration for the FRC example.
+`NobotSimulation` resolves `scene_path` relative to the map file and delegates
+each entry in `devices` to the processor selected by `type`. The hardware map is
+separate from the Onshape-to-robot exporter configuration and is not consumed by
+the exporter.
 
-The hardware map represents these device mapping categories:
+The top-level document contains `schema_version`, `scene_path`, and a `devices`
+array. Each device entry contains `type`, `avionics`, and processor-specific
+`data`. Schema version 4 introduced this entry format; the loader accepts
+version 4 and later when they retain the same common envelope. AID replaces the
+former `DeviceId` and is resolved from `type` plus a transport-specific
+`avionics` address. [`device.schema.json`](device.schema.json) documents the
+device-entry structure, and [`aid.schema.json`](aid.schema.json) documents the
+address forms.
 
-- PWM port to simulated motor controller and corresponding model actuator/mechanism.
-- CAN bus name and device id to a deterministic motor identity.
-- Encoder channels to the model state used to update the WPILib encoder simulation object.
-- Digital input port to a model-derived limit-switch state.
+For example, a CAN motor uses the processor type as its device type, while its
+motor profile and MuJoCo joint remain simulation data:
 
-Schema version 3 groups motor devices by type and derives device identifiers from
-the joint and transport endpoint. For example, an encoder on DIO channels 1 and
-2 for `arm` is `arm[DIO#1#2]`; a CAN device with id 4 on the CANivore for
-`front_left_azimuth` is `front_left_azimuth[canivore#4]`. These identifiers are
-runtime/debug identities, not fields users assign in the map. Schema version 2
-maps with explicit device names are rejected; update them to version 3 and
-remove the `name` fields.
-
-- Top level: `schema_version`, `scene_path`, `motors`, `encoders`, and `limit_switches`.
-- Motors: `motors` contains `pwm` and `can` arrays. PWM entries contain `pwm_port`, `joint_name`, and `motor`; CAN entries contain `bus_name`, `device_id`, `joint_name`, and `motor`. The `motor` field in either category is a built-in identifier or a custom profile object:
-
-  ```json
-  {
-    "pwm_port": 0,
-    "joint_name": "drive_joint",
-    "motor": "talon_fx"
+```json
+{
+  "type": "sparkmax",
+  "avionics": {
+    "transport": "can",
+    "canbus": "canivore",
+    "id": 4
+  },
+  "data": {
+    "joint": "front_left_azimuth",
+    "motor": "neo"
   }
-  ```
+}
+```
 
-  ```json
-  {
-    "bus_name": "canivore",
-    "device_id": 4,
-    "joint_name": "front_left_azimuth",
-    "motor": "talon_fx"
-  }
-  ```
+Supported built-in processor types are `pwm_motor`, `sparkmax`, `sparkflex`,
+`talon_fx`, `talon_fxs`, `encoder`, and `limit_switch`. CAN AIDs require
+`canbus` and `id`; I2C requires `i2cbus` and `id`; USB uses `port`; IO uses
+one `port`. PWM motors, encoders, and limit switches each use a single IO port.
 
-  A custom motor object is valid in either entry's `motor` field. For example:
+Motor `data` requires `joint` and `motor`. The motor profile can be a built-in
+identifier or a custom object requiring `stall_amps`, `stall_torque_Nm`,
+`free_speed_amps`, and `free_speed_rpm`; optional `reference_volts` defaults to
+12 V. `MotorDynamics.resolve(String)` resolves built-in identifiers, and
+`MotorDynamics.custom(...)` creates a profile from datasheet values. Encoder
+`data` requires `joint` and `distance_per_joint_unit`. Limit-switch `data`
+requires `joint`, `threshold_position`, `trigger_when` (`at_or_below` or
+`at_or_above`), and `active_value`.
 
-  ```json
-  {
-    "bus_name": "canivore",
-    "device_id": 4,
-    "joint_name": "front_left_azimuth",
-    "motor": {
-      "stall_amps": 257,
-      "stall_torque_Nm": 4.69,
-      "free_speed_amps": 1.5,
-      "free_speed_rpm": 6380
-    }
-  }
-  ```
-
-  Custom profiles require `stall_amps`, `stall_torque_Nm`, `free_speed_amps`, and `free_speed_rpm`; optional `reference_volts` defaults to 12 V. `MotorDynamics.resolve(String)` resolves built-in identifiers; `MotorDynamics.custom(...)` creates a profile from datasheet values; both expose `getMotorModel()`, `referenceVolts()`, and `getTorque(appliedVolts, angularVelocityRadPerSec)`. Built-ins include `talon_fx`/`falcon_500`, `falcon_500_foc`, `kraken_x60` and its FOC variant, `kraken_x44` and its FOC variant, `neo`, `neo_550`, `neo_vortex`, `cim`, `mini_cim`, `bag`, `775pro`, `andymark_rs775_125`, `andymark_9015`, `banebots_rs775`, `banebots_rs550`, `minion`, and `romi`. `CanMotorConfig` exposes `canDevice()`, deterministic `name()`, `jointName()`, and the resolved `motor()` profile. Device identities are derived, not configured: CAN uses `joint_name[bus_name#device_id]`, PWM uses `joint_name[PWM#pwm_port]`, encoders use `joint_name[DIO#dio_a#dio_b]`, and limit switches use `joint_name[DIO#dio_port]`.
-
-The hardware map deliberately does not encode the vendor controller class.
-Instead, the robot application registers its existing controller object with
-the corresponding `bindSparkMax`, `bindSparkFlex`, `bindTalonFX`, or
-`bindTalonFXS` method. For REV SPARK devices, `bus_name` must match the
-controller's WPILib `CANPort` name; Phoenix uses the configured Phoenix CAN bus
-name.
-
-- Encoders: an array of entries with `dio_a`, `dio_b`, `joint_name`, and `distance_per_joint_unit`.
-- Limit switches: an array of entries with `dio_port`, `joint_name`, `threshold_position`, `trigger_when` (`at_or_below` or `at_or_above`), and `active_value`.
-
-Only configured devices belong in these arrays; an unassigned device is represented by omitting it, not by a null port. Encoder distance and rate are derived from the mapped joint position and velocity using `distance_per_joint_unit`. Limit-switch thresholds use the corresponding MuJoCo joint coordinate (radians for hinge joints, meters for slide joints). The map describes wiring and associations; it should not duplicate mechanical gearing or mutate the MJCF. The checked-in map currently has empty device arrays.
+The AID's device type distinguishes processor identity, but hardware-map
+validation also rejects duplicate physical endpoints across types. IO address
+overlap is checked across ports. Encoder distance and rate derive from the
+mapped joint position and velocity using
+`distance_per_joint_unit`; limit-switch thresholds use the corresponding
+MuJoCo joint coordinate. The map describes wiring and associations; it should
+not duplicate mechanical gearing or mutate the MJCF. The checked-in map
+currently has an empty `devices` array.
 
 ## Model pipeline
 
